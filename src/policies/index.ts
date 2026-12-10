@@ -2,12 +2,14 @@ import type { Policy, PolicyFactory } from '../engine/types.js';
 import { greedyDamage } from './greedy.js';
 import { positionalHeuristic } from './positional.js';
 import { randomLegal } from './random-legal.js';
+import { searchOneTurn } from './search.js';
 
 /** Every registered pilot, keyed by stable policy id. */
 export const POLICY_FACTORIES: Record<string, PolicyFactory> = {
   [randomLegal.id]: randomLegal,
   [greedyDamage.id]: greedyDamage,
   [positionalHeuristic.id]: positionalHeuristic,
+  [searchOneTurn.id]: searchOneTurn,
 };
 
 export function createPolicy(id: string, seed: number): Policy {
@@ -24,4 +26,4 @@ export function policyVersion(id: string): string {
   return factory.version;
 }
 
-export { greedyDamage, positionalHeuristic, randomLegal };
+export { greedyDamage, positionalHeuristic, randomLegal, searchOneTurn };

@@ -19,9 +19,18 @@ local operating contract; the plan owns behavior and acceptance criteria.
 - `src/schedule/` owns stable battle IDs, seeded schedules, and worker
   orchestration.
 - `src/storage/` owns the single SQLite results writer and replay records.
-- `src/report/` owns benchmark and reliability reports.
+- `src/report/` owns benchmark and reliability reports, replay verification, and
+  the paired-interval promotion statistics.
+- `src/data/` owns replay-archive ingestion (provenance, dedupe, coverage) and
+  hidden-set inference from what a replay reveals.
+- `src/team/` owns evolutionary team search: single-choice mutations,
+  screening features, survivor selection, and the champion archive.
+- `src/live/` owns the live Showdown protocol adapter (WebSocket client and
+  battle bot) behind the same policy interface.
 - `src/cli.ts` is the user-facing entry point (`validate`, `simulate`,
-  `replay`, `report`).
+  `resume`, `replay`, `report`, `benchmark`).
+- `scripts/` holds milestone drivers: `reliability.ts`, `team-search.ts`,
+  `pilot-compare.ts`, `live-match.ts`.
 - `data/teams/` holds committed curated teams; `data/runs/` holds ignored run
   artifacts.
 - `tests/` holds the acceptance evidence: hidden-information isolation, forced
@@ -73,7 +82,13 @@ local operating contract; the plan owns behavior and acceptance criteria.
 - `npm test` — Vitest suite (unit + integration).
 - `npm run validate -- data/teams/curated/<team>.txt` — validator acceptance.
 - `npm run simulate -- --help` / `npm run replay -- --help` /
-  `npm run report -- --help` — CLI surface.
+  `npm run report -- --help` / `npm run benchmark -- --help` — CLI surface.
+- `npm run reliability` — 10 batches x 100 battles, replay every battle, and
+  repeat one batch with one worker.
+- `npm run team-search` / `npm run pilot-compare` — section 2/3 experiments with
+  paired intervals and promotion decisions.
+- `npm run live-match` — live adapter check against a local Showdown server
+  (see the script header for server setup).
 - Reliability evidence lives in run manifests under `data/runs/` (ignored) and
   is summarized in the handoff report.
 

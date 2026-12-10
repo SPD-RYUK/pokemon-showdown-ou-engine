@@ -20,7 +20,9 @@
     "report": "tsx src/cli.ts report",
     "benchmark": "tsx src/cli.ts benchmark",
     "reliability": "tsx scripts/reliability.ts",
-    "team-search": "tsx scripts/team-search.ts"
+    "team-search": "tsx scripts/team-search.ts",
+    "pilot-compare": "tsx scripts/pilot-compare.ts",
+    "live-match": "tsx scripts/live-match.ts"
   },
   "dependencies": {
     "pokemon-showdown": "0.11.11"

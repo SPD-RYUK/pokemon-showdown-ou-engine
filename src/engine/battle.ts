@@ -92,10 +92,9 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
           if (retry) decide(retry.request);
         } else if (line.startsWith('|win|')) {
           result.winner = nameToPlayer.get(line.slice(5)) ?? null;
-        } else if (line.startsWith('|tie')) {
+        } else if (line.startsWith('|tie|') || line === '|tie') {
           result.winner = 'tie';
-        } else {
-          view.apply(line);
+        } else {          view.apply(line);
           if (line.startsWith('|turn|')) result.turns = Math.max(result.turns, Number(line.slice(7)));
         }
       }

@@ -5,8 +5,9 @@ import { parseArgs } from 'node:util';
 import { validateTeamFile } from './engine/validate.js';
 import { policyVersion } from './policies/index.js';
 import { buildBatchReport } from './report/batch-report.js';
+import { buildBenchmarkSpec, runBenchmark } from './report/benchmark.js';
 import { replayBatch } from './report/replay.js';
-import { buildManifest, loadTeamRef } from './schedule/manifest.js';
+import { buildManifest, loadTeamRef, type TeamRef } from './schedule/manifest.js';
 import { runBatch } from './schedule/runner.js';
 import { ResultsStore } from './storage/sqlite.js';
 
@@ -21,6 +22,9 @@ const USAGE = `pokeshow-ai CLI
   resume   --batch <id> [options]
   replay   --batch <id> [--battle <id>]... [--limit <n>]
   report   --batch <id> [--replay]
+  benchmark --id <id> [--pairs 20] [--seed 9000] [--pilot positional-heuristic]
+            [--opponents greedy-damage,random-legal] [--archetypes offense,balance,stall]
+            [--turn-budget-ms 5000]
 
 Common options:
   --db <path>              SQLite database (default ${DEFAULT_DB})
@@ -323,6 +327,85 @@ async function reportCommand(args: string[]): Promise<number> {
   }
 }
 
+async function benchmarkCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      id: { type: 'string' },
+      pairs: { type: 'string', default: '20' },
+      seed: { type: 'string', default: '9000' },
+      pilot: { type: 'string', default: 'positional-heuristic' },
+      opponents: { type: 'string', default: 'greedy-damage,random-legal' },
+      archetypes: { type: 'string', default: 'offense,balance,stall' },
+      'turn-budget-ms': { type: 'string', default: '5000' },
+      workers: { type: 'string', default: '2' },
+      db: { type: 'string', default: DEFAULT_DB },
+    },
+  });
+  if (!values.id) {
+    console.error('benchmark needs --id');
+    return 2;
+  }
+
+  const teams: Record<string, TeamRef> = {};
+  for (const archetype of values.archetypes!.split(',').filter(Boolean)) {
+    teams[archetype] = loadTeamRef(archetype, join('data', 'teams', 'curated', `${archetype}.txt`));
+  }
+  for (const team of Object.values(teams)) {
+    const validation = validateTeamFile(team.source);
+    if (!validation.legal) {
+      console.error(`Illegal team ${team.source}: ${validation.problems.join('; ')}`);
+      return 1;
+    }
+  }
+
+  const spec = buildBenchmarkSpec({
+    benchmarkId: values.id,
+    pilotPolicyId: values.pilot!,
+    opponentPolicyIds: values.opponents!.split(',').filter(Boolean),
+    teams,
+    pairsPerPairing: Number(values.pairs),
+    baseSeed: Number(values.seed),
+    workers: Number(values.workers),
+    turnBudgetMs: Number(values['turn-budget-ms']),
+  });
+
+  const store = openStore(values.db!);
+  try {
+    writeArtifact(spec.benchmarkId, 'benchmark-spec.json', spec);
+    console.log(`benchmark ${spec.benchmarkId}: ${spec.pilotPolicyId}@${spec.pilotVersion} vs ${spec.opponentPolicyIds.join(', ')}`);
+    console.log(
+      `archetypes ${spec.archetypes.map(archetype => archetype.id).join(', ')}; ` +
+        `${spec.pairsPerPairing} pairs per pairing; seed ${spec.baseSeed}`,
+    );
+    const report = await runBenchmark({ store, spec, teams });
+    const interval = (diff: { mean: number; lower: number; upper: number }) =>
+      `${diff.mean >= 0 ? '+' : ''}${diff.mean.toFixed(3)} [${diff.lower.toFixed(3)}, ${diff.upper.toFixed(3)}]`;
+    for (const pairing of report.pairings) {
+      console.log(
+        `${pairing.archetype} vs ${pairing.opponentPolicyId}: ${pairing.battles} battles, ` +
+          `score ${pairing.score.toFixed(3)}, paired diff ${interval(pairing.diff)}`,
+      );
+    }
+    console.log(
+      `latency: ${Object.entries(report.latency)
+        .map(([id, record]) => `${id} p95=${record.p95Ms.toFixed(2)}ms max=${record.maxMs.toFixed(2)}ms overBudget=${record.overBudget}`)
+        .join('; ')} (budget ${spec.turnBudgetMs}ms/turn)`,
+    );
+    console.log(
+      report.promotion
+        ? `promotion: ${report.promotion.promoted ? 'PROMOTED' : 'NOT PROMOTED'} ${report.promotion.candidate} vs ${report.promotion.incumbent} (lower bound ${report.promotion.lowerBound.toFixed(3)})`
+        : 'promotion: no opponents',
+    );
+    console.log(`missing coverage: ${report.missingCoverage.join('; ')}`);
+    const reportPath = writeArtifact(spec.benchmarkId, 'benchmark.json', report);
+    console.log(`report ${reportPath} (${(report.elapsedMs / 1000).toFixed(1)}s)`);
+    return report.pairings.reduce((sum, pairing) => sum + pairing.status.failed, 0) === 0 ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   loadEnv();
   const [command, ...rest] = argv;
@@ -337,6 +420,8 @@ async function main(argv: string[]): Promise<number> {
       return replayCommand(rest);
     case 'report':
       return reportCommand(rest);
+    case 'benchmark':
+      return benchmarkCommand(rest);
     case undefined:
     case '--help':
     case '-h':

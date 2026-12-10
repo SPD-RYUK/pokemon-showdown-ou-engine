@@ -1,0 +1,59 @@
+Dondozo @ Leftovers
+Ability: Unaware
+Tera Type: Fairy
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Wave Crash
+- Rest
+- Sleep Talk
+- Curse
+
+Blissey @ Heavy-Duty Boots
+Ability: Natural Cure
+Tera Type: Fairy
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Seismic Toss
+- Soft-Boiled
+- Calm Mind
+- Shadow Ball
+
+Clodsire @ Leftovers
+Ability: Water Absorb
+Tera Type: Poison
+EVs: 252 HP / 4 Def / 252 SpD
+Careful Nature
+- Earthquake
+- Toxic
+- Recover
+- Stealth Rock
+
+Corviknight @ Leftovers
+Ability: Pressure
+Tera Type: Dragon
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Brave Bird
+- U-turn
+- Roost
+- Defog
+
+Toxapex @ Black Sludge
+Ability: Regenerator
+Tera Type: Fairy
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Surf
+- Recover
+- Haze
+- Toxic Spikes
+
+Skarmory @ Leftovers
+Ability: Sturdy
+Tera Type: Dragon
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Brave Bird
+- Roost
+- Spikes
+- Whirlwind

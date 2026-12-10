@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildManifest, hashManifest, type BuildManifestOptions, type TeamRef } from '../src/schedule/manifest.js';
+import {
+  buildManifest,
+  buildPairedManifest,
+  hashManifest,
+  type BuildManifestOptions,
+  type TeamRef,
+} from '../src/schedule/manifest.js';
 
 const team = (id: string, text: string): TeamRef => ({ id, text, hash: `hash-${id}`, source: `data/teams/${id}.txt` });
 
@@ -66,5 +72,33 @@ describe('buildManifest', () => {
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(hashManifest(buildManifest(options()))).toBe(hash);
     expect(hashManifest(buildManifest(options({ baseSeed: 7 })))).not.toBe(hash);
+  });
+
+  it('ignores runtime metadata when hashing so reruns are idempotent', () => {
+    const manifest = buildManifest(options());
+
+    expect(hashManifest(buildManifest(options({ createdAt: '2030-01-01T00:00:00.000Z', workers: 8 })))).toBe(
+      hashManifest(manifest),
+    );
+  });
+});
+
+describe('buildPairedManifest', () => {
+  it('pairs battles with the same simulator seed and swapped sides', () => {
+    const manifest = buildPairedManifest({ ...options(), pairs: 3 });
+
+    expect(manifest.battles).toHaveLength(6);
+    expect(manifest.battles[0]!.seed).toEqual(manifest.battles[1]!.seed);
+    expect(manifest.battles[2]!.seed).toEqual(manifest.battles[3]!.seed);
+    expect(manifest.battles[0]!.seed).not.toEqual(manifest.battles[2]!.seed);
+    expect(manifest.battles[0]!.p1.teamId).toBe('offense');
+    expect(manifest.battles[1]!.p1.teamId).toBe('balance');
+  });
+
+  it('keeps each policy seed stable across the two sides of a pair', () => {
+    const manifest = buildPairedManifest({ ...options(), pairs: 2 });
+
+    expect(manifest.battles[0]!.p1.policySeed).toBe(manifest.battles[1]!.p2.policySeed);
+    expect(manifest.battles[0]!.p2.policySeed).toBe(manifest.battles[1]!.p1.policySeed);
   });
 });

@@ -1,5 +1,5 @@
 import { runBattle } from '../engine/battle.js';
-import type { BattleConfig } from '../engine/types.js';
+import type { BattleConfig, PlayerId, Policy } from '../engine/types.js';
 import { validateTeamText, type Team } from '../engine/validate.js';
 import { createPolicy } from '../policies/index.js';
 import { toScheduledBattle, type ResultsStore } from '../storage/sqlite.js';
@@ -20,6 +20,8 @@ export interface RunBatchOptions {
   maxBattles?: number;
   battleTimeoutMs?: number;
   retryFailed?: boolean;
+  /** Optional transparent policy wrapper (benchmark timing, future search policies). */
+  wrapPolicy?: (policy: Policy, player: PlayerId) => Policy;
   onProgress?: (progress: RunProgress) => void;
 }
 
@@ -42,6 +44,7 @@ export function configForBattle(
   manifest: BatchManifest,
   battle: ScheduledBattle,
   teamCache = new Map<string, Team>(),
+  wrapPolicy?: (policy: Policy, player: PlayerId) => Policy,
 ): BattleConfig {
   const teamFor = (teamId: string): Team => {
     const cached = teamCache.get(teamId);
@@ -63,12 +66,16 @@ export function configForBattle(
     p1: {
       name: battle.p1.name,
       team: teamFor(battle.p1.teamId),
-      policy: createPolicy(battle.p1.policyId, battle.p1.policySeed),
+      policy: wrapPolicy
+        ? wrapPolicy(createPolicy(battle.p1.policyId, battle.p1.policySeed), 'p1')
+        : createPolicy(battle.p1.policyId, battle.p1.policySeed),
     },
     p2: {
       name: battle.p2.name,
       team: teamFor(battle.p2.teamId),
-      policy: createPolicy(battle.p2.policyId, battle.p2.policySeed),
+      policy: wrapPolicy
+        ? wrapPolicy(createPolicy(battle.p2.policyId, battle.p2.policySeed), 'p2')
+        : createPolicy(battle.p2.policyId, battle.p2.policySeed),
     },
   };
 }
@@ -110,7 +117,7 @@ export async function runBatch(options: RunBatchOptions): Promise<RunBatchSummar
       if (!row) return;
       store.markRunning(row.id);
       try {
-        const config = configForBattle(manifest, toScheduledBattle(row), teamCache);
+        const config = configForBattle(manifest, toScheduledBattle(row), teamCache, options.wrapPolicy);
         const result = await withTimeout(
           runBattle(config),
           options.battleTimeoutMs ?? DEFAULT_BATTLE_TIMEOUT_MS,

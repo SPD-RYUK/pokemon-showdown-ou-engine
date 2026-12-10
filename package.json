@@ -17,7 +17,9 @@
     "simulate": "tsx src/cli.ts simulate",
     "resume": "tsx src/cli.ts resume",
     "replay": "tsx src/cli.ts replay",
-    "report": "tsx src/cli.ts report"
+    "report": "tsx src/cli.ts report",
+    "benchmark": "tsx src/cli.ts benchmark",
+    "reliability": "tsx scripts/reliability.ts"
   },
   "dependencies": {
     "pokemon-showdown": "0.11.11"

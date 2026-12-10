@@ -63,18 +63,22 @@ describe('runBattle', () => {
     const result = await runBattle(battle('hidden-info', spy(randomLegal.create(11)), spy(randomLegal.create(22))));
 
     expect(observations.length).toBeGreaterThan(0);
-    const moveLines = (side: 'p1' | 'p2') =>
-      result.log.filter(line => line.startsWith(`|move|${side}a:`)).join('\n').toLowerCase();
+    const moveIds = (side: 'p1' | 'p2') =>
+      new Set(
+        result.log
+          .filter(line => line.startsWith(`|move|${side}a:`))
+          .map(line => (line.split('|')[3] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')),
+      );
     for (const observation of observations) {
       const opponentSide = observation.player === 'p1' ? 'p2' : 'p1';
-      const opponentMoveLines = moveLines(opponentSide);
+      const opponentMoveIds = moveIds(opponentSide);
       for (const mon of observation.opponent.revealed) {
         expect(mon.item).toBeUndefined();
         expect(mon.moves).toBeUndefined();
         expect(mon.ability).toBeUndefined();
         expect(mon.stats).toBeUndefined();
         for (const move of mon.revealedMoves) {
-          expect(opponentMoveLines).toContain(`|${move}|`);
+          expect(opponentMoveIds.has(move)).toBe(true);
         }
       }
     }

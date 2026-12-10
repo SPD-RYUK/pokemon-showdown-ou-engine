@@ -60,6 +60,10 @@ function speciesOf(ident: string): string {
   return colon >= 0 ? ident.slice(colon + 2) : ident;
 }
 
+function toId(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 function other(player: PlayerId): PlayerId {
   return player === 'p1' ? 'p2' : 'p1';
 }
@@ -244,7 +248,7 @@ export class PlayerView {
       case 'move': {
         const ident = parts[2] ?? '';
         const player = sideOf(ident);
-        if (player) this.get(player, speciesOf(ident)).revealedMoves.add((parts[3] ?? '').toLowerCase());
+        if (player) this.get(player, speciesOf(ident)).revealedMoves.add(toId(parts[3] ?? ''));
         return;
       }
       case '-terastallize': {
@@ -325,14 +329,13 @@ export class PlayerView {
     };
     if (mon.revealedItem) observed.revealedItem = mon.revealedItem;
     if (mon.revealedAbility) observed.revealedAbility = mon.revealedAbility;
-    if (own) {
-      observed.teraType = mon.teraType;
-      if (request) {
-        observed.moves = request.moves;
-        observed.item = request.item;
-        observed.ability = request.ability;
-        observed.stats = request.stats;
-      }
+    // Tera type is public once the Pokemon actually Terastallizes.
+    if (own || mon.terastallized) observed.teraType = mon.teraType;
+    if (own && request) {
+      observed.moves = request.moves;
+      observed.item = request.item;
+      observed.ability = request.ability;
+      observed.stats = request.stats;
     }
     return observed;
   }
@@ -341,6 +344,11 @@ export class PlayerView {
     return [...this.tracked.values()]
       .filter(mon => mon.ident.startsWith(`${player}:`))
       .map(mon => this.toObserved(mon, own));
+  }
+
+  /** What this player has seen of one side (used by replay inference). */
+  snapshot(player: PlayerId): ObservedPokemon[] {
+    return this.mons(player, false);
   }
 
   field(): FieldObservation {

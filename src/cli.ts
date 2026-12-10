@@ -1,0 +1,354 @@
+#!/usr/bin/env node
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { validateTeamFile } from './engine/validate.js';
+import { policyVersion } from './policies/index.js';
+import { buildBatchReport } from './report/batch-report.js';
+import { replayBatch } from './report/replay.js';
+import { buildManifest, loadTeamRef } from './schedule/manifest.js';
+import { runBatch } from './schedule/runner.js';
+import { ResultsStore } from './storage/sqlite.js';
+
+const DEFAULT_DB = process.env.POKESHOW_DB_PATH ?? 'data/runs/pokeshow.sqlite';
+const DEFAULT_TEAM_1 = 'data/teams/curated/offense.txt';
+const DEFAULT_TEAM_2 = 'data/teams/curated/balance.txt';
+
+const USAGE = `pokeshow-ai CLI
+
+  validate <team files...> [--format gen9ou]
+  simulate --batch <id> --battles <n> [options]
+  resume   --batch <id> [options]
+  replay   --batch <id> [--battle <id>]... [--limit <n>]
+  report   --batch <id> [--replay]
+
+Common options:
+  --db <path>              SQLite database (default ${DEFAULT_DB})
+  --workers <n>            Concurrent battle workers (default 2)
+
+simulate options:
+  --seed <n>               Base seed (default 1)
+  --p1-policy <id>         default positional-heuristic
+  --p2-policy <id>         default greedy-damage
+  --p1-team/p2-team <path> default ${DEFAULT_TEAM_1} / ${DEFAULT_TEAM_2}
+  --p1-name/p2-name <name> default Alpha / Bravo
+  --max-battles <n>        Attempt at most n pending battles
+  --battle-timeout-ms <n>  Per-battle timeout (default 120000)
+
+resume options:
+  --retry-failed           Re-run battles recorded as failed
+`;
+
+function loadEnv(): void {
+  try {
+    process.loadEnvFile('.env');
+  } catch {
+    // .env is optional
+  }
+}
+
+function artifactDir(batchId: string): string {
+  return join('data', 'runs', batchId);
+}
+
+function writeArtifact(batchId: string, name: string, data: unknown): string {
+  const dir = artifactDir(batchId);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  return path;
+}
+
+function openStore(dbPath: string): ResultsStore {
+  return new ResultsStore(dbPath);
+}
+
+function progressPrinter(): (progress: { completed: number; failed: number; total: number }) => void {
+  let last = 0;
+  return progress => {
+    const done = progress.completed + progress.failed;
+    if (done === progress.total || done - last >= 10) {
+      last = done;
+      console.log(`  ${done}/${progress.total} battles (${progress.completed} completed, ${progress.failed} failed)`);
+    }
+  };
+}
+
+function printRunSummary(summary: { attempted: number; completed: number; failed: number; skipped: number }): void {
+  console.log(
+    `attempted ${summary.attempted}: ${summary.completed} completed, ${summary.failed} failed, ${summary.skipped} already done`,
+  );
+}
+
+async function validateCommand(args: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { format: { type: 'string', default: 'gen9ou' } },
+    allowPositionals: true,
+  });
+  if (positionals.length === 0) {
+    console.error('validate needs at least one team file');
+    return 2;
+  }
+  let failures = 0;
+  for (const file of positionals) {
+    const result = validateTeamFile(file, values.format);
+    if (result.legal) {
+      console.log(`${file}: LEGAL (${result.team.length} sets, format ${result.format})`);
+    } else {
+      failures++;
+      console.log(`${file}: ILLEGAL (format ${result.format})`);
+      for (const problem of result.problems) console.log(`  - ${problem}`);
+    }
+  }
+  return failures === 0 ? 0 : 1;
+}
+
+async function simulateCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      batch: { type: 'string' },
+      battles: { type: 'string' },
+      workers: { type: 'string', default: '2' },
+      seed: { type: 'string', default: '1' },
+      format: { type: 'string', default: 'gen9ou' },
+      'p1-policy': { type: 'string', default: 'positional-heuristic' },
+      'p2-policy': { type: 'string', default: 'greedy-damage' },
+      'p1-team': { type: 'string', default: DEFAULT_TEAM_1 },
+      'p2-team': { type: 'string', default: DEFAULT_TEAM_2 },
+      'p1-name': { type: 'string', default: 'Alpha' },
+      'p2-name': { type: 'string', default: 'Bravo' },
+      db: { type: 'string', default: DEFAULT_DB },
+      'max-battles': { type: 'string' },
+      'battle-timeout-ms': { type: 'string' },
+    },
+  });
+
+  if (!values.batch || !values.battles) {
+    console.error('simulate needs --batch and --battles');
+    return 2;
+  }
+  const battleCount = Number(values.battles);
+  if (!Number.isInteger(battleCount) || battleCount <= 0) {
+    console.error('--battles must be a positive integer');
+    return 2;
+  }
+
+  const p1Team = loadTeamRef('p1-team', values['p1-team']!);
+  const p2Team = loadTeamRef('p2-team', values['p2-team']!);
+  for (const [label, path] of [
+    ['p1', values['p1-team']!],
+    ['p2', values['p2-team']!],
+  ] as const) {
+    const validation = validateTeamFile(path, values.format);
+    if (!validation.legal) {
+      console.error(`Illegal ${label} team ${path} (${values.format}):`);
+      for (const problem of validation.problems) console.error(`  - ${problem}`);
+      return 1;
+    }
+  }
+
+  const manifest = buildManifest({
+    batchId: values.batch,
+    battles: battleCount,
+    baseSeed: Number(values.seed),
+    workers: Number(values.workers),
+    format: values.format,
+    p1: {
+      name: values['p1-name']!,
+      team: p1Team,
+      policyId: values['p1-policy']!,
+      policyVersion: policyVersion(values['p1-policy']!),
+    },
+    p2: {
+      name: values['p2-name']!,
+      team: p2Team,
+      policyId: values['p2-policy']!,
+      policyVersion: policyVersion(values['p2-policy']!),
+    },
+  });
+
+  const store = openStore(values.db!);
+  try {
+    store.saveManifest(manifest);
+    store.ensureBattles(manifest);
+    const manifestPath = writeArtifact(manifest.batchId, 'manifest.json', manifest);
+    console.log(`batch ${manifest.batchId}: ${manifest.battleCount} battles, ${manifest.workers} workers`);
+    console.log(`manifest ${manifestPath}`);
+    const summary = await runBatch({
+      store,
+      manifest,
+      workers: Number(values.workers),
+      maxBattles: values['max-battles'] ? Number(values['max-battles']) : undefined,
+      battleTimeoutMs: values['battle-timeout-ms'] ? Number(values['battle-timeout-ms']) : undefined,
+      onProgress: progressPrinter(),
+    });
+    printRunSummary(summary);
+    const report = buildBatchReport(store, manifest.batchId);
+    const reportPath = writeArtifact(manifest.batchId, 'report.json', report);
+    console.log(`status ${JSON.stringify(report.status)}`);
+    console.log(`report ${reportPath}`);
+    return summary.failed === 0 ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}
+
+async function resumeCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      batch: { type: 'string' },
+      workers: { type: 'string' },
+      db: { type: 'string', default: DEFAULT_DB },
+      'max-battles': { type: 'string' },
+      'retry-failed': { type: 'boolean', default: false },
+    },
+  });
+  if (!values.batch) {
+    console.error('resume needs --batch');
+    return 2;
+  }
+  const store = openStore(values.db!);
+  try {
+    const manifest = store.getManifest(values.batch);
+    if (!manifest) {
+      console.error(`Unknown batch ${values.batch} in ${values.db}`);
+      return 1;
+    }
+    const summary = await runBatch({
+      store,
+      manifest,
+      workers: values.workers ? Number(values.workers) : manifest.workers,
+      maxBattles: values['max-battles'] ? Number(values['max-battles']) : undefined,
+      retryFailed: values['retry-failed'],
+      onProgress: progressPrinter(),
+    });
+    printRunSummary(summary);
+    const report = buildBatchReport(store, manifest.batchId);
+    writeArtifact(manifest.batchId, 'report.json', report);
+    console.log(`status ${JSON.stringify(report.status)}`);
+    return summary.failed === 0 ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}
+
+async function replayCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      batch: { type: 'string' },
+      battle: { type: 'string', multiple: true },
+      limit: { type: 'string' },
+      db: { type: 'string', default: DEFAULT_DB },
+    },
+  });
+  if (!values.batch) {
+    console.error('replay needs --batch');
+    return 2;
+  }
+  const store = openStore(values.db!);
+  try {
+    const manifest = store.getManifest(values.batch);
+    if (!manifest) {
+      console.error(`Unknown batch ${values.batch} in ${values.db}`);
+      return 1;
+    }
+    const report = await replayBatch({
+      store,
+      manifest,
+      battleIds: values.battle,
+      limit: values.limit ? Number(values.limit) : undefined,
+    });
+    console.log(JSON.stringify(report, null, 2));
+    writeArtifact(manifest.batchId, 'replay.json', report);
+    return report.mismatches.length === 0 && report.failures.length === 0 ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}
+
+async function reportCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      batch: { type: 'string' },
+      replay: { type: 'boolean', default: false },
+      limit: { type: 'string' },
+      db: { type: 'string', default: DEFAULT_DB },
+    },
+  });
+  if (!values.batch) {
+    console.error('report needs --batch');
+    return 2;
+  }
+  const store = openStore(values.db!);
+  try {
+    const manifest = store.getManifest(values.batch);
+    if (!manifest) {
+      console.error(`Unknown batch ${values.batch} in ${values.db}`);
+      return 1;
+    }
+    const report = buildBatchReport(store, values.batch);
+    if (values.replay) {
+      report.replay = await replayBatch({
+        store,
+        manifest,
+        limit: values.limit ? Number(values.limit) : undefined,
+      });
+    }
+    const path = writeArtifact(values.batch, 'report.json', report);
+    console.log(
+      JSON.stringify(
+        {
+          status: report.status,
+          outcomes: report.outcomes,
+          byPolicy: report.byPolicy,
+          turns: report.turns,
+          rejectedChoices: report.rejectedChoices,
+          waits: report.waits,
+          failures: report.failures.length,
+          replay: report.replay && { checked: report.replay.checked, matched: report.replay.matched, mismatches: report.replay.mismatches.length, failures: report.replay.failures.length },
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(`report ${path}`);
+    return report.failures.length === 0 && (report.replay?.mismatches.length ?? 0) === 0 ? 0 : 1;
+  } finally {
+    store.close();
+  }
+}
+
+async function main(argv: string[]): Promise<number> {
+  loadEnv();
+  const [command, ...rest] = argv;
+  switch (command) {
+    case 'validate':
+      return validateCommand(rest);
+    case 'simulate':
+      return simulateCommand(rest);
+    case 'resume':
+      return resumeCommand(rest);
+    case 'replay':
+      return replayCommand(rest);
+    case 'report':
+      return reportCommand(rest);
+    case undefined:
+    case '--help':
+    case '-h':
+    case 'help':
+      console.log(USAGE);
+      return 0;
+    default:
+      console.error(`Unknown command "${command}"\n`);
+      console.error(USAGE);
+      return 2;
+  }
+}
+
+const exitCode = await main(process.argv.slice(2));
+process.exitCode = exitCode;

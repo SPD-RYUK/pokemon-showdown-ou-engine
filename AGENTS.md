@@ -1,0 +1,83 @@
+# DOX — pokeshow-ai
+
+## Purpose
+
+Gen 9 OU autonomous ladder engine. The deliverable is one deployed competitor:
+a versioned team paired with the autonomous policy that pilots it. Work is
+measured in reproducible local battles first, then competitive ladder results.
+
+The binding spec is `GEN9_OU_ENGINE_PLAN.md` at the repo root. This file is the
+local operating contract; the plan owns behavior and acceptance criteria.
+
+## Ownership
+
+- `src/engine/` owns the simulator adapter: team validation, battle streaming,
+  request parsing, observations, and legal-action enumeration.
+- `src/policies/` owns the shared `choose(observation, legalActions)` interface
+  and every pilot (random-legal, greedy-damage, positional heuristic, later
+  search/learned rankers).
+- `src/schedule/` owns stable battle IDs, seeded schedules, and worker
+  orchestration.
+- `src/storage/` owns the single SQLite results writer and replay records.
+- `src/report/` owns benchmark and reliability reports.
+- `src/cli.ts` is the user-facing entry point (`validate`, `simulate`,
+  `replay`, `report`).
+- `data/teams/` holds committed curated teams; `data/runs/` holds ignored run
+  artifacts.
+- `tests/` holds the acceptance evidence: hidden-information isolation, forced
+  switches, rejected choices, ties, interrupt/resume recovery, and
+  cross-worker reproducibility.
+
+## Local Contracts
+
+- Simulator: `pokemon-showdown` pinned exactly in `package.json`. Never float
+  the version. Every team is validated with the pinned Gen 9 OU validator before
+  a battle is scheduled; Showdown does not validate teams at battle start.
+- Policy interface: every policy implements `choose(observation, legalActions)`
+  and must be pure with respect to its inputs plus its own seeded PRNG. A policy
+  may only see player-visible state.
+- Observations come from that player's private request plus visible battle
+  events. Hidden opponent sets, items, EVs, and unrevealed moves never enter an
+  observation.
+- Battle scheduling: every scheduled battle has a stable ID and independent
+  simulator and policy seeds. One SQLite writer handles results; workers never
+  write directly. Interrupted batches resume by battle ID.
+- Storage: SQLite first. Node's built-in `node:sqlite` is the default driver so
+  there is no native build step; keep SQL portable if PostgreSQL is evaluated.
+- Secrets: only through `.env` (ignored). `.env.example` documents every
+  variable. No API key is required for the local-first release.
+- TypeScript and Node run orchestration and live inference. Python is added for
+  offline training only when an experiment needs it.
+- The DOX chain is binding: read `/Users/saatvikpdixit/Documents/Code/AGENTS.md`
+  and this file before editing, and update the nearest owner when contracts,
+  structure, or artifacts change.
+
+## Work Guidance
+
+- TDD: write the failing test first, watch it fail for the expected reason, then
+  implement. Every acceptance claim maps to a test, replay, or database query.
+- Reproducibility over speed: same seeds and same policies must produce the same
+  accepted choices, winner, and turn count regardless of worker count.
+- Report failures separately from losses. Every scheduled battle ID must be
+  accounted for.
+- Keep experiments isolated: team-search, pilot-training, and final evaluation
+  data stay separate; freeze a challenger before evaluating it.
+- Promotion decisions use paired seeds, ties as half a win, and the lower bound
+  of a paired 95% confidence interval above zero.
+- Record durable behavior preferences in this file or the parent
+  `Code/AGENTS.md`.
+
+## Verification
+
+- `npm run typecheck` — strict TypeScript.
+- `npm test` — Vitest suite (unit + integration).
+- `npm run validate -- data/teams/curated/<team>.txt` — validator acceptance.
+- `npm run simulate -- --help` / `npm run replay -- --help` /
+  `npm run report -- --help` — CLI surface.
+- Reliability evidence lives in run manifests under `data/runs/` (ignored) and
+  is summarized in the handoff report.
+
+## Child DOX Index
+
+None yet. Add child `AGENTS.md` files when a subtree gains its own stable
+contracts.

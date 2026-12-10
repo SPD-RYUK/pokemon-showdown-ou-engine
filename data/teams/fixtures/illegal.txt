@@ -1,0 +1,26 @@
+Great Tusk @ Heavy-Duty Boots
+Ability: Protosynthesis
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Headlong Rush
+- Rapid Spin
+- Ice Spinner
+- Roost
+
+Mewtwo @ Leftovers
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Psychic
+- Aura Sphere
+- Nasty Plot
+- Recover
+
+Kingambit @ Black Glasses
+Ability: Supreme Overlord
+EVs: 252 Atk / 4 Def / 252 Spe
+Adamant Nature
+- Kowtow Cleave
+- Sucker Punch
+- Swords Dance
+- Low Kick

@@ -1,0 +1,74 @@
+# Gen 9 OU autonomous ladder engine
+
+Build toward one deployed competitor: **a versioned team paired with the autonomous policy that pilots it**. The first milestone is 1,000 reproducible local battles. The competitive milestone is sustained performance on the Gen 9 OU ladder, measured by the bot’s rank, rating, and results across a declared run. Team selection and move selection get separate experiments so we can tell which one improved.
+
+## 1. Build a reproducible local battle engine
+
+- Initialize TypeScript and Node.js in the project workspace. Create the root `AGENTS.md` from the supplied DOX contract, pin the simulator version, commit the lockfile and `.env.example`, and ignore `.env`, local databases, and generated logs.
+- Use Pokémon Showdown for team validation, battle mechanics, and action resolution. Validate every team before launching a battle. Showdown explicitly accepts team input without validating it at battle start. [Simulator API](https://raw.githubusercontent.com/smogon/pokemon-showdown/master/sim/SIMULATOR.md)
+- Give every policy the same interface, `choose(observation, legalActions)`. Build each observation from that player’s private request and visible battle events. Handle lead selection, moves, Terastallization, voluntary and forced switches, wait requests, and simulator corrections when a previously hidden restriction becomes known. For preview, offer each legal lead with a deterministic bench order.
+- Run two local workers with a single SQLite results writer. Assign each scheduled battle a stable ID and independent simulator and policy seeds. Store team versions, policy versions, ruleset, accepted choices, outcomes, and turn counts. Resume interrupted batches by battle ID. Expose CLI commands for team validation, simulation, replay, and benchmark reports.
+- Implement seeded random-legal, greedy-damage, and positional heuristic policies. Start the positional evaluator with the proposed tunable weights, defining damage as percentage of target HP, KO probability on 0–1, and strategic value and risk on 0–100. Include speed, priority, hazards, and switch consequences so the baseline can make meaningful defensive choices.
+
+**Acceptance:** Complete 10 batches of 100 battles using curated legal teams, fixed baselines, and self-play. Replay the accepted choices to reproduce every outcome and turn count. Verify the offline policies also reproduce their choices across worker counts. Test hidden-information isolation, forced switches, rejected choices, ties, and interrupted-run recovery. The report must account for every scheduled battle and identify failures separately from losses.
+
+### First competitive benchmark
+
+Immediately after the reliability run, freeze the heuristic pilot, benchmark teams, and per-turn deadline. Measure the baseline against held-out opponents across offense, balance, and stall. Include an independently developed opponent when available and a small series of challenge matches with experienced players. Record opponent versions, match counts, and results by archetype. Repeat the challenge series for promoted pilots to check whether offline gains carry over.
+
+The first competitive milestone is a frozen challenger that outperforms the strongest baseline against the same held-out opponents, using identical teams, paired seeds, and the same turn budget. Apply the promotion criterion in section 3.
+
+## 2. Build a metagame dataset and optimize teams
+
+- Start with published Gen 9 OU sample teams spanning offense, balance, and stall. Import dated Smogon usage statistics and publicly listed Gen 9 OU replays, including available games from highly ranked players. Save source, retrieval date, format, rating metadata when available, and content hash. Cache downloads, deduplicate battles, and back off on rate limits. [Smogon statistics](https://www.smogon.com/stats/) · [Showdown client web API](https://github.com/smogon/pokemon-showdown-client/blob/master/WEB-API.md)
+- Preserve what a replay actually reveals. A species at preview is observed. An unrevealed item, EV spread, or fourth move is unknown. Use usage statistics and compatible published sets to estimate distributions over those unknowns. Include both wins and losses and report replay coverage, since players choose which games to publish.
+- Start evolutionary search with 20 legal teams. Retain four per generation, fill the population with seeded variations and archive entries, and test at least five distinct mutations per generation. Mutate one competitive choice at a time, such as a moveslot, item, EV spread, Tera type, or role-compatible teammate. Use coverage, speed control, hazards, and defensive synergy to screen candidates. Select survivors by simulated matchup performance.
+- Freeze the pilot while comparing teams. Run challengers against the same opponent teams, policies, and paired seeds with sides swapped. Export each champion in Showdown import format with its pilot version, matchup table, sample counts, and worst-performing matchups. Keep past champions as opponents.
+- Give curated and generated teams equal evaluation budgets on the development pool. Freeze the strongest curated team and the best generated challenger before testing both with the same pilot on fresh opponents and seeds. Promote the generated team only if its paired score improvement meets the promotion criterion in section 3.
+
+## 3. Improve the pilot through measurable experiments
+
+Prototype hidden-information search on hand-checked positions first. For example, start with opposing sets that differ in whether they carry Choice Scarf or Heavy-Duty Boots. Update their probabilities using observed move order and hazard damage where those observations distinguish the sets. Evaluate each candidate across the same sampled positions and choose once using its aggregate score. As an isolation test, change the actual unrevealed item while keeping the visible history, request, and policy seed identical. The sampled positions and selected action must match.
+
+| Experiment | Implementation | Evidence for keeping it |
+|---|---|---|
+| PPLX candidate ranking | Send player-visible state and legal IDs to OpenRouter’s Decisions API. Validate the choice and probability vector, cache by model, prompt, state, and candidate list, and fall back to the positional evaluator on timeout, rate limit, or malformed output. Record the actual response for replay. | Compare heuristic alone, heuristic plus one-turn simulator search, and heuristic plus PPLX on identical teams and paired seeds under the same deadline. Report match score, decision latency, missed deadlines, API calls, and fallback frequency. Interpret PPLX probabilities as preferences among candidates. Estimate battle win probability separately from outcomes. [PPLX Decider](https://openrouter.ai/perplexity/pplx-decider-v1.3%3Afree) |
+| Opponent and value models | Train a CPU-friendly gradient-boosted move/switch predictor on observable replay decisions and a separate win-probability estimator on pre-decision positions. Split by whole battle and date, deduplicate across splits, and use only features available at decision time. Export versioned models for local inference. | Beat usage-frequency and heuristic baselines on held-out prediction log loss and win-probability calibration. Then test whether using the predictions wins more battles. |
+| Search under uncertainty | Sample opposing sets consistent with revealed information. Use Showdown to simulate both players’ simultaneous choices, rank candidate actions by expected outcome across samples, and use the value model at the search horizon. Start with one-turn lookahead and deepen only within a measured turn-time budget. | Beat the frozen no-search pilot on identical teams and meet the live decision deadline. |
+| Self-play policy improvement | Train a local action ranker from search decisions and outcomes. Mix current opponents, historical champions, and fixed baseline bots. Use the learned ranker to shortlist actions for search. | Beat the incumbent on held-out opponents and seeds. Report performance by archetype to expose regressions hidden by the overall win rate. |
+
+Use the first 1,000 battles to validate the system. For promotion, freeze the challenger before evaluation, score ties as half a win, and require the lower bound of a paired 95% confidence interval for improvement over the incumbent to exceed zero. Use fresh evaluation batches for subsequent challengers. Keep team-search, pilot-training, and final evaluation data separate.
+
+## 4. Deploy and measure the autonomous ladder bot
+
+- Add a live Showdown protocol adapter behind the existing policy interface. First run full matches on a local Showdown server, including timers, reconnects, stale requests, and a deadline-triggered local fallback. Verify the current public server’s bot rules and applicable account requirements before rated deployment. [Showdown protocol](https://github.com/smogon/pokemon-showdown/blob/master/PROTOCOL.md)
+- Play one rated battle at a time using a frozen team and pilot. Record each game, opponent rating when available, starting and ending rating, rank snapshots, timeouts, and policy version. Use blocks of 100 consecutive rated games and report ending rank, peak rank, and match score. Keep local Elo and public ladder rating as separate metrics.
+- Feed live losses back into offline analysis. Classify each reviewed loss by matchup weakness, incorrect opponent inference, tactical choice, or execution failure. Reproduce the position locally and benchmark a targeted change before deploying the next version.
+
+**Delivery order:** local simulator and 1,000-battle report → frozen competitive benchmark → public-data archive and team tournament → learned models and search → autonomous ladder deployment. Use SQLite and local compute first. Keep battle orchestration and live inference in TypeScript. Introduce Python for offline training when an experiment needs it. Measure battles per second, search time per turn, and SQLite write time before scaling. Add cloud workers for a simulation compute bottleneck or evaluate PostgreSQL for a persistent storage bottleneck. The first release can run end to end without an API key.
+
+## Implementation guide for the assigned agent
+
+Use the user's assignment to determine which steps to deliver. On a fresh checkout, begin at step 1. On a partial implementation, read the applicable DOX chain, inspect the existing entry points, and reproduce the last completed checkpoint before extending it. Sections 1–4 above define the behavior and acceptance criteria.
+
+| Step | Work in order | Evidence to retain |
+|---|---|---|
+| 1. Bootstrap | Set up the project as described in section 1. Import two curated teams and validate both with the pinned Gen 9 OU validator. Try one deliberately illegal fixture. | Exact setup and validation commands, simulator version, and the validator's rejection reason. |
+| 2. Finish one battle | Connect the two private player streams to seeded random-legal pilots. Walk a fixed-seed battle from team preview to the terminal result. Exercise forced switches, wait requests, and Terastallization with targeted positions if the battle misses them. | One replayable battle ID, its winner or tie and turn count, and checks for each request type. |
+| 3. Prove repeatability | Add the other baseline pilots, SQLite writer, and CLI. Run a small fixed schedule with one worker and again with two. Interrupt a batch and resume it. | Matching choices and outcomes by battle ID, one final record per scheduled battle, and a command to replay a single result. |
+| 4. Run the reliability milestone | Execute section 1's 10 batches of 100. Reconcile scheduled IDs against completed outcomes and replay every completed battle. Investigate mismatches before using the data for benchmarking. | Run manifest, completion and failure counts, replay mismatch count, and report location. |
+| 5. Establish the benchmark | Freeze the baseline pilot, teams, opponent pool, seeds, and turn budget. Run the first competitive benchmark and record external match coverage where available. | Versioned benchmark manifest, scores and sample sizes by archetype, and any missing opponent coverage. Reuse this setup when a challenger is ready. |
+| 6. Test team generation | Import the public archive with provenance. Validate mutations and select a challenger on development matches. Run the section 2 comparison against the strongest curated team with the pilot frozen. | Both team exports, pilot version, held-out matchup report, paired interval, and promotion decision. |
+| 7. Test pilot improvements | First run the hidden-item isolation fixture. Prototype one-turn search using the local evaluator at the horizon. Compare heuristic, search, and PPLX pilots under equal deadlines. Then test learned opponent, value, and action models one change at a time against the frozen incumbent. | For each experiment, record the changed component, data split, paired score interval, latency, missed deadlines, and keep or reject decision. A reproducible negative result completes an experiment. |
+| 8. Validate live play | Exercise the adapter on a local server, including a reconnect and a deadline fallback. For an assigned rated run, verify the server requirements in section 4, freeze the team and pilot, then record the full run. | Local integration results and, for a rated run, the complete consecutive-game report with starting, ending, and peak rank where available. |
+
+### Agent handoff and supervisor review
+
+At the end of the assigned work, send the user a handoff with these four items:
+
+1. **Scope and changes.** Identify the assigned steps, implementation revision or changed paths, and the user-facing entry point.
+2. **Reproduction.** Give the exact commands from the project root, required versions, and the fixture, seed, or run ID. Include one inexpensive check the supervisor can rerun before reproducing a full batch.
+3. **Evidence.** Map each acceptance criterion to an observed result and a file, test, replay, or database query. Give counts and denominators for performance claims, including ties, timeouts, and failed runs.
+4. **Outstanding work.** List failed or unrun checks, their effect on the claim, and the next concrete step. Include the DOX closeout for changed paths.
+
+The implementing agent delivers the handoff to the user. The user decides when to ask the supervising assistant to judge it. At that time, the supervisor inspects the actual changes, reruns representative checks, and audits the evidence against the assigned criteria. The review identifies accepted work, any required fixes with reproduction steps, and any claims that still lack evidence. Implementation acceptance and competitive promotion are separate decisions: a working experiment can show that the incumbent should keep its place.

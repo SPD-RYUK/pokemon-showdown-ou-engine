@@ -1,0 +1,31 @@
+{
+  "name": "pokeshow-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gen 9 OU autonomous ladder engine: a versioned team paired with the autonomous policy that pilots it",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cli": "tsx src/cli.ts",
+    "validate": "tsx src/cli.ts validate",
+    "simulate": "tsx src/cli.ts simulate",
+    "resume": "tsx src/cli.ts resume",
+    "replay": "tsx src/cli.ts replay",
+    "report": "tsx src/cli.ts report"
+  },
+  "dependencies": {
+    "pokemon-showdown": "0.11.11"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

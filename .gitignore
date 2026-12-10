@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# secrets
+.env
+
+# local databases
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/runs/
+
+# generated logs and reports
+logs/
+reports/generated/
+coverage/
+
+# agent scratch
+.superpowers/
+
+# OS noise
+.DS_Store

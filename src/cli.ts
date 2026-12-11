@@ -26,7 +26,8 @@ const USAGE = `pokeshow-ai CLI
   benchmark --id <id> [--pairs 20] [--seed 9000] [--pilot positional-heuristic]
             [--incumbent greedy-damage] [--opponents random-legal] [--archetypes offense,balance,stall]
             [--turn-budget-ms 5000]
-  pplx-smoke [--timeout-ms 10000]   one live PPLX decision; exit 0 only on a valid choice
+  pplx-smoke [--model standard|flash] [--timeout-ms 10000]
+            one live PPLX decision; exit 0 only on a valid choice
 
 Common options:
   --db <path>              SQLite database (default ${DEFAULT_DB})
@@ -426,6 +427,7 @@ async function pplxSmokeCommand(args: string[]): Promise<number> {
   const { values } = parseArgs({
     args,
     options: {
+      model: { type: 'string', default: 'standard' },
       'timeout-ms': { type: 'string', default: '10000' },
     },
   });
@@ -434,9 +436,19 @@ async function pplxSmokeCommand(args: string[]): Promise<number> {
     console.error('--timeout-ms must be a positive number');
     return 2;
   }
+  const models = {
+    standard: 'perplexity/pplx-decider-v1.3:free',
+    flash: 'perplexity/pplx-decider-flash-v1.3:free',
+  } as const;
+  const modelChoice = values.model!;
+  if (modelChoice !== 'standard' && modelChoice !== 'flash') {
+    console.error('--model must be standard or flash');
+    return 2;
+  }
   // Key comes from .env via loadEnv() in main(); it is never printed here.
   const report = await runPplxSmoke({
     apiKey: process.env.OPENROUTER_API_KEY || undefined,
+    model: models[modelChoice],
     timeoutMs,
   });
   console.log(JSON.stringify(report, null, 2));

@@ -107,7 +107,12 @@ checks, and the evidence required for the next review.
 - `npx tsx scripts/audit-pairing.ts <db> <candidate-batch> <incumbent-batch> <incumbent-policy> [candidate-policy]`
   — recompute one experiment cell's matchup/seed/side audit from stored rows.
 - `npm run pplx-smoke` — one live PPLX Decider decision (exit 0 only on a
-  valid choice; reports model, chosen action, latency and fallback use).
+  valid choice; reports model, chosen action, latency and fallback use;
+  `--model standard|flash` selects Decider v1.3 or Flash v1.3).
+- `npm run pilot-compare` — heuristic vs standard Decider vs Flash Decider
+  on frozen paired schedules under one enforced per-decision deadline
+  (`--deadline-ms`), with per-model latency/fallback reporting and a
+  standard-vs-Flash disagreement probe (`pilot-disagreements.json`).
 - Reliability evidence lives in run manifests under `data/runs/` (ignored) and
   is summarized in the handoff report.
 

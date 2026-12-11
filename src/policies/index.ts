@@ -1,6 +1,6 @@
 import type { Policy, PolicyFactory } from '../engine/types.js';
 import { greedyDamage } from './greedy.js';
-import { pplxDecider } from './pplx.js';
+import { pplxDecider, pplxDeciderFlash } from './pplx.js';
 import { positionalHeuristic } from './positional.js';
 import { randomLegal } from './random-legal.js';
 import { searchOneTurn } from './search.js';
@@ -12,6 +12,7 @@ export const POLICY_FACTORIES: Record<string, PolicyFactory> = {
   [positionalHeuristic.id]: positionalHeuristic,
   [searchOneTurn.id]: searchOneTurn,
   [pplxDecider.id]: pplxDecider,
+  [pplxDeciderFlash.id]: pplxDeciderFlash,
 };
 
 export function createPolicy(id: string, seed: number): Policy {
@@ -28,4 +29,4 @@ export function policyVersion(id: string): string {
   return factory.version;
 }
 
-export { greedyDamage, positionalHeuristic, randomLegal, searchOneTurn, pplxDecider };
+export { greedyDamage, positionalHeuristic, randomLegal, searchOneTurn, pplxDecider, pplxDeciderFlash };

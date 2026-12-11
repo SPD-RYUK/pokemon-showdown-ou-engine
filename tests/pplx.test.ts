@@ -133,6 +133,35 @@ describe('PplxDeciderClient (fake transport)', () => {
     }
   });
 
+  it('accepts a tied argmax when the returned choice is one of the maxima', async () => {
+    const { transport } = recorder(async () => ({
+      status: 200,
+      json: validBody('a1', { a0: 0.5, a1: 0.5, a2: 0 }),
+    }));
+    const pplx = policy(transport);
+
+    const action = await pplx.choose(observation(), legal);
+
+    expect(action.id).toBe('move:2');
+    expect(pplx.stats).toMatchObject({ fallbacks: 0, successes: 1 });
+  });
+
+  it('accepts provider-rounded probabilities whose sum is within rounding tolerance of 1', async () => {
+    // 13 candidates rounded to 3 decimals can sum to ~0.994 legitimately.
+    const manyLegal: LegalAction[] = Array.from({ length: 13 }, (_, i) => ({
+      id: `move:${i + 1}`, kind: 'move', choice: `move ${i + 1}`, label: `Move ${i + 1}`, moveId: 'tackle', targetIndex: i + 1,
+    }));
+    const probabilities: Record<string, number> = { a0: 0.2 };
+    for (let i = 1; i < 13; i++) probabilities[`a${i}`] = 0.0662; // sum = 0.2 + 12*0.0662 = 0.9944
+    const { transport } = recorder(async () => ({ status: 200, json: validBody('a0', probabilities) }));
+    const pplx = policy(transport);
+
+    const action = await pplx.choose(observation(), manyLegal);
+
+    expect(action.id).toBe('move:1');
+    expect(pplx.stats).toMatchObject({ fallbacks: 0, successes: 1 });
+  });
+
   it('falls back when choice disagrees with the argmax probability', async () => {
     const { transport } = recorder(async () => ({ status: 200, json: validBody('a0', { a0: 0.1, a1: 0.8, a2: 0.1 }) }));
     const pplx = policy(transport);

@@ -6,7 +6,6 @@ import { chooseBest, evaluateActions, POSITIONAL_WEIGHTS } from './evaluate.js';
 import { createPolicy } from './index.js';
 import {
   DecisionError,
-  PPLX_MODEL,
   PplxDeciderClient,
   type DecisionTransport,
 } from './pplx.js';
@@ -28,6 +27,7 @@ export interface PplxSmokeReport {
 
 export interface PplxSmokeOptions {
   apiKey?: string;
+  model?: string;
   timeoutMs?: number;
   seed?: [number, number, number, number];
   clientOptions?: {
@@ -72,6 +72,7 @@ export async function runPplxSmoke(options: PplxSmokeOptions = {}): Promise<Pplx
   const { observation, legal } = captured as { observation: Observation; legal: LegalAction[] };
   const client = new PplxDeciderClient({
     apiKey: options.apiKey ?? process.env.OPENROUTER_API_KEY,
+    model: options.model,
     timeoutMs: options.timeoutMs,
     transport: options.clientOptions?.transport,
     maxAttempts: options.clientOptions?.maxAttempts,
@@ -83,7 +84,7 @@ export async function runPplxSmoke(options: PplxSmokeOptions = {}): Promise<Pplx
   try {
     const result = await client.decide(observation, legal, scores);
     return {
-      model: PPLX_MODEL,
+      model: client.model,
       valid: true,
       fallbackUsed: false,
       chosenAction: { id: result.action.id, choice: result.action.choice, label: result.action.label },
@@ -98,7 +99,7 @@ export async function runPplxSmoke(options: PplxSmokeOptions = {}): Promise<Pplx
     };
   } catch (error) {
     return {
-      model: PPLX_MODEL,
+      model: client.model,
       valid: false,
       fallbackUsed: true,
       chosenAction: { id: fallback.id, choice: fallback.choice, label: fallback.label },

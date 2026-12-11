@@ -4,6 +4,9 @@ import type { LegalAction, Observation, ObservedPokemon, Policy, PolicyFactory }
 import { chooseBest, evaluateActions, POSITIONAL_WEIGHTS, type ActionScore } from './evaluate.js';
 
 export const PPLX_MODEL = 'perplexity/pplx-decider-v1.3:free';
+export const PPLX_FLASH_MODEL = 'perplexity/pplx-decider-flash-v1.3:free';
+/** Total rounding drift tolerated in a probability vector (provider rounding). */
+export const PROBABILITY_SUM_TOLERANCE = 0.01;
 export const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
 export const PPLX_QUESTION_KEY = 'best_action';
 
@@ -163,7 +166,7 @@ export interface PplxClientOptions {
  */
 export class PplxDeciderClient {
   readonly stats: PplxClientStats = { calls: 0, cacheHits: 0, successes: 0, failures: 0, lastLatencyMs: null, lastReason: null };
-  private readonly model: string;
+  readonly model: string;
   private readonly transport: DecisionTransport;
   private readonly timeoutMs: number;
   private readonly maxAttempts: number;
@@ -346,18 +349,25 @@ export class PplxDeciderClient {
     const parsed: Record<string, number> = {};
     for (const key of candidateKeys) {
       const probability = probabilities![key] as number;
-      if (typeof probability !== 'number' || !Number.isFinite(probability) || probability < 0) {
+      if (typeof probability !== 'number' || !Number.isFinite(probability) || probability < 0 || probability > 1) {
         fail('bad-probabilities', `Probability for ${key} is missing or invalid`);
       }
       parsed[key] = probability;
       sum += probability;
     }
-    if (Math.abs(sum - 1) > 0.001) fail('bad-probabilities', `Probability vector sums to ${sum}, not 1`);
+    // Providers may round the vector (e.g. to 3 decimals over many
+    // candidates), so allow 1% total rounding drift while still rejecting
+    // grossly malformed vectors.
+    if (Math.abs(sum - 1) > PROBABILITY_SUM_TOLERANCE) {
+      fail('bad-probabilities', `Probability vector sums to ${sum}, not 1`);
+    }
     if (!candidateKeys.includes(choice as string)) {
       fail('illegal-choice', `Returned choice ${String(choice)} is not a legal candidate`);
     }
-    const argmax = candidateKeys.reduce((best, key) => (parsed[key]! > parsed[best]! ? key : best), candidateKeys[0]!);
-    if (choice !== argmax) fail('bad-probabilities', `Returned choice ${String(choice)} is not the probability argmax ${argmax}`);
+    const maxProbability = Math.max(...candidateKeys.map(key => parsed[key]!));
+    if (parsed[choice as string]! < maxProbability - 1e-12) {
+      fail('bad-probabilities', `Returned choice ${String(choice)} is not a probability argmax`);
+    }
     const confidence = answer!.confidence;
     if (confidence !== undefined && (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1)) {
       fail('malformed', 'Confidence is outside 0..1');
@@ -395,8 +405,10 @@ export interface PplxPolicyStats {
  * probabilities.
  */
 export class PplxPolicy implements Policy {
-  readonly id = 'pplx-decider';
-  readonly version = '1.0.0';
+  readonly id: string;
+  readonly version: string;
+  /** Decisions model slug this policy calls. */
+  readonly model: string;
   readonly stats: PplxPolicyStats = {
     calls: 0,
     cacheHits: 0,
@@ -406,10 +418,20 @@ export class PplxPolicy implements Policy {
     lastReason: null,
   };
 
-  constructor(private readonly options: { rng: Prng; client: PplxDeciderClient }) {}
+  /** Source of the most recent decision: live model, internal fallback, or short-circuit. */
+  lastSource: 'pplx' | 'fallback' | 'only-legal' | null = null;
+
+  constructor(
+    private readonly options: { rng: Prng; client: PplxDeciderClient; id?: string; version?: string },
+  ) {
+    this.id = options.id ?? 'pplx-decider';
+    this.version = options.version ?? '1.0.0';
+    this.model = options.client.model;
+  }
 
   async choose(observation: Observation, legalActions: LegalAction[]): Promise<LegalAction> {
     if (legalActions.length <= 1) {
+      this.lastSource = 'only-legal';
       return legalActions[0]!;
     }
     const scores = evaluateActions(observation, legalActions, POSITIONAL_WEIGHTS);
@@ -419,12 +441,14 @@ export class PplxPolicy implements Policy {
       this.stats.successes++;
       this.stats.lastLatencyMs = result.latencyMs;
       this.stats.lastReason = null;
+      this.lastSource = 'pplx';
       return result.action;
     } catch (error) {
       this.syncStats();
       this.stats.fallbacks++;
       this.stats.lastReason = error instanceof DecisionError ? error.code : 'error';
       this.stats.lastLatencyMs = this.options.client.stats.lastLatencyMs;
+      this.lastSource = 'fallback';
       return chooseBest(scores, this.options.rng);
     }
   }
@@ -437,11 +461,27 @@ export class PplxPolicy implements Policy {
 
 export const pplxDecider: PolicyFactory = {
   id: 'pplx-decider',
-  version: '1.0.0',
+  version: '1.1.0',
   create(seed: number): Policy {
     return new PplxPolicy({
+      id: 'pplx-decider',
+      version: '1.1.0',
       rng: new Prng(seed),
-      client: new PplxDeciderClient({ apiKey: process.env.OPENROUTER_API_KEY }),
+      client: new PplxDeciderClient({ apiKey: process.env.OPENROUTER_API_KEY, model: PPLX_MODEL }),
+    });
+  },
+};
+
+/** Flash variant: same validation/fallback contract, smaller/faster model. */
+export const pplxDeciderFlash: PolicyFactory = {
+  id: 'pplx-decider-flash',
+  version: '1.1.0',
+  create(seed: number): Policy {
+    return new PplxPolicy({
+      id: 'pplx-decider-flash',
+      version: '1.1.0',
+      rng: new Prng(seed),
+      client: new PplxDeciderClient({ apiKey: process.env.OPENROUTER_API_KEY, model: PPLX_FLASH_MODEL }),
     });
   },
 };

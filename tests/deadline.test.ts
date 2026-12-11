@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import type { LegalAction, Observation, Policy } from '../src/engine/types.js';
+import { withDeadline } from '../src/policies/deadline.js';
+import { positionalHeuristic } from '../src/policies/positional.js';
+
+const legal: LegalAction[] = [
+  { id: 'move:1', kind: 'move', choice: 'move 1', label: 'Move 1', targetIndex: 1 },
+  { id: 'move:2', kind: 'move', choice: 'move 2', label: 'Move 2', targetIndex: 2 },
+];
+
+const observation = (): Observation =>
+  ({
+    battleId: 'deadline-test',
+    turn: 1,
+    player: 'p1',
+    format: 'gen9ou',
+    requestType: 'move',
+    self: { active: [], bench: [], roster: [] },
+    opponent: { active: [], revealed: [] },
+    field: { weather: '', terrain: '', sides: { p1: [], p2: [] } },
+    history: [],
+  }) as Observation;
+
+const fallback = () => positionalHeuristic.create(1);
+
+describe('withDeadline', () => {
+  it('passes through a fast async policy decision', async () => {
+    const fast: Policy = {
+      id: 'fast', version: '1',
+      async choose() {
+        return legal[1]!;
+      },
+    };
+    const wrapped = withDeadline(fast, { deadlineMs: 1000, fallback: fallback() });
+
+    const action = await wrapped.choose(observation(), legal);
+
+    expect(action.id).toBe('move:2');
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 0, fallbacks: 0 });
+    expect(wrapped.stats.latencies[0]).toBeLessThan(1000);
+  });
+
+  it('falls back when an async policy misses the deadline and discards its late result', async () => {
+    const slow: Policy = {
+      id: 'slow', version: '1',
+      async choose() {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        return legal[1]!;
+      },
+    };
+    const wrapped = withDeadline(slow, { deadlineMs: 5, fallback: fallback() });
+
+    const action = await wrapped.choose(observation(), legal);
+
+    expect(legal.map(candidate => candidate.id)).toContain(action.id);
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 1, fallbacks: 1 });
+  });
+
+  it('measures a synchronous policy that exceeds the deadline and falls back', async () => {
+    const busy: Policy = {
+      id: 'busy', version: '1',
+      choose() {
+        const start = performance.now();
+        while (performance.now() - start < 20) {
+          // busy-wait past the 1ms deadline
+        }
+        return legal[1]!;
+      },
+    };
+    const wrapped = withDeadline(busy, { deadlineMs: 1, fallback: fallback() });
+
+    const action = await wrapped.choose(observation(), legal);
+
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 1, fallbacks: 1 });
+    expect(action.id).toBeDefined();
+  });
+
+  it('validates the fallback result against the legal actions', async () => {
+    const badFallback: Policy = {
+      id: 'bad', version: '1',
+      choose: () => ({ id: 'move:99', kind: 'move', choice: 'move 99', label: 'Nope' }) as LegalAction,
+    };
+    const slow: Policy = {
+      id: 'slow', version: '1',
+      async choose() {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return legal[0]!;
+      },
+    };
+    const wrapped = withDeadline(slow, { deadlineMs: 1, fallback: badFallback });
+
+    const action = await wrapped.choose(observation(), legal);
+
+    expect(action.id).toBe('move:1'); // first legal replaces the invalid fallback
+  });
+});

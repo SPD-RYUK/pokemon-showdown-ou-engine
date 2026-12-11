@@ -253,6 +253,39 @@ describe('PplxDeciderClient (fake transport)', () => {
     expect(performance.now() - started).toBeLessThan(200);
   });
 
+  it('journals a provider response outcome once, even when retry backoff is cancelled', async () => {
+    const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { appendFileSync } = await import('node:fs');
+    const { loadDispatchJournal } = await import('../src/report/telemetry.js');
+    const dir = mkdtempSync(join(tmpdir(), 'pplx-journal-'));
+    try {
+      const journalPath = join(dir, 'dispatch-journal.jsonl');
+      const transport: DecisionTransport = async () => ({ status: 500, json: { error: 'transient' } });
+      const client = new PplxDeciderClient({ apiKey: 'k', transport, maxAttempts: 5 });
+      const controller = new AbortController();
+      const abortTimer = setTimeout(() => controller.abort(), 30);
+      await expect(
+        client.decide(observation(), legal, undefined, {
+          signal: controller.signal,
+          dispatch: {
+            battleId: 'b1', attempt: 1, seat: 'p1', decisionIndex: 1, arm: 'standard',
+            journal: entry => appendFileSync(journalPath, `${JSON.stringify(entry)}\n`),
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'cancelled' });
+      clearTimeout(abortTimer);
+
+      const journal = loadDispatchJournal(journalPath);
+      expect(journal.totals).toMatchObject({ dispatches: 1, confirmed: 1, unknown: 0, responses: 1, errors: 0 });
+      const lines = readFileSync(journalPath, 'utf8').split('\n').filter(Boolean);
+      expect(lines).toHaveLength(2); // exactly one intent + one outcome
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('short-circuits wait and single-action decisions without calling the API', async () => {
     const { requests, transport } = recorder(async () => ({ status: 200, json: validBody() }));
     const pplx = policy(transport);

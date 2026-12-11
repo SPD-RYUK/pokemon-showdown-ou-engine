@@ -42,6 +42,31 @@ export const fetchDecisionTransport: DecisionTransport = async request => {
   return { status: response.status, json };
 };
 
+export interface DispatchJournalEntry {
+  dispatchId: string;
+  arm?: string;
+  battleId?: string;
+  attempt?: number;
+  seat?: string;
+  decisionIndex?: number;
+  model: string;
+  phase: 'dispatch' | 'outcome';
+  outcome?: 'response' | 'error' | 'cancelled';
+  status?: number;
+  confirmed?: boolean;
+  errorCode?: string;
+  at: string;
+}
+
+export interface DispatchContext {
+  battleId: string;
+  attempt: number;
+  seat: string;
+  decisionIndex: number;
+  arm: string;
+  journal: (entry: DispatchJournalEntry) => void;
+}
+
 export class DecisionError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -191,7 +216,7 @@ export class PplxDeciderClient {
     observation: Observation,
     legalActions: LegalAction[],
     scores?: ActionScore[],
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; dispatch?: DispatchContext } = {},
   ): Promise<DecidedResult> {
     const externalSignal = options.signal;
     if (!this.options.apiKey) {
@@ -262,6 +287,24 @@ export class PplxDeciderClient {
       const onExternalAbort = () => controller.abort();
       externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const dispatch = options.dispatch;
+      const dispatchId = dispatch
+        ? `${dispatch.battleId}#a${dispatch.attempt}#${dispatch.seat}#d${dispatch.decisionIndex}#h${attempt}`
+        : null;
+      let outcomeJournaled = false;
+      if (dispatch && dispatchId) {
+        dispatch.journal({
+          dispatchId,
+          arm: dispatch.arm,
+          battleId: dispatch.battleId,
+          attempt: dispatch.attempt,
+          seat: dispatch.seat,
+          decisionIndex: dispatch.decisionIndex,
+          model: this.model,
+          phase: 'dispatch',
+          at: new Date().toISOString(),
+        });
+      }
       try {
         this.stats.calls++;
         const response = await this.transport({
@@ -276,6 +319,23 @@ export class PplxDeciderClient {
         });
         clearTimeout(timer);
         externalSignal?.removeEventListener('abort', onExternalAbort);
+        if (dispatch && dispatchId) {
+          outcomeJournaled = true;
+          dispatch.journal({
+            dispatchId,
+            arm: dispatch.arm,
+            battleId: dispatch.battleId,
+            attempt: dispatch.attempt,
+            seat: dispatch.seat,
+            decisionIndex: dispatch.decisionIndex,
+            model: this.model,
+            phase: 'outcome',
+            outcome: 'response',
+            status: response.status,
+            confirmed: true,
+            at: new Date().toISOString(),
+          });
+        }
 
         if (response.status < 200 || response.status >= 300) {
           const error = new DecisionError(`http_${response.status}`, `Decisions request failed with HTTP ${response.status}`);
@@ -297,6 +357,23 @@ export class PplxDeciderClient {
       } catch (error) {
         clearTimeout(timer);
         externalSignal?.removeEventListener('abort', onExternalAbort);
+        if (dispatch && dispatchId && !outcomeJournaled) {
+          const aborted = externalSignal?.aborted || controller.signal.aborted;
+          dispatch.journal({
+            dispatchId,
+            arm: dispatch.arm,
+            battleId: dispatch.battleId,
+            attempt: dispatch.attempt,
+            seat: dispatch.seat,
+            decisionIndex: dispatch.decisionIndex,
+            model: this.model,
+            phase: 'outcome',
+            outcome: aborted ? 'cancelled' : 'error',
+            confirmed: false,
+            errorCode: aborted ? 'cancelled' : 'error',
+            at: new Date().toISOString(),
+          });
+        }
         const decisionError =
           error instanceof DecisionError
             ? error
@@ -452,6 +529,12 @@ export class PplxPolicy implements Policy {
   lastSource: 'pplx' | 'fallback' | 'only-legal' | null = null;
   /** Whether the most recent PPLX decision came from cache. */
   lastFromCache = false;
+  private dispatchContext: DispatchContext | null = null;
+
+  /** Set by telemetry wrapping so HTTP dispatches can be journaled before sending. */
+  setDispatchContext(context: DispatchContext | null): void {
+    this.dispatchContext = context;
+  }
 
   constructor(private readonly options: { rng: Prng; client: PplxDeciderClient; id?: string; version?: string }) {
     this.id = options.id ?? 'pplx-decider';
@@ -476,7 +559,7 @@ export class PplxPolicy implements Policy {
     }
     const scores = evaluateActions(observation, legalActions, POSITIONAL_WEIGHTS);
     try {
-      const result = await this.options.client.decide(observation, legalActions, scores, { signal: options.signal });
+      const result = await this.options.client.decide(observation, legalActions, scores, { signal: options.signal, dispatch: this.dispatchContext ?? undefined });
       this.syncStats();
       this.stats.successes++;
       this.stats.lastLatencyMs = result.latencyMs;

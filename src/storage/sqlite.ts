@@ -209,13 +209,15 @@ export class ResultsStore {
     return rows.map(row => this.toBattleRow(row));
   }
 
-  markRunning(id: string): void {
+  /** Mark a battle running and return its (incremented) SQLite attempt number. */
+  markRunning(id: string): number {
     const row = this.db.prepare('SELECT status FROM battles WHERE id = ?').get(id) as { status: BattleStatus } | undefined;
     if (!row) throw new Error(`Unknown battle ${id}`);
     if (row.status === 'completed') throw new Error(`Battle ${id} is already completed`);
-    this.db
-      .prepare("UPDATE battles SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = ?")
-      .run(now(), id);
+    const updated = this.db
+      .prepare("UPDATE battles SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = ? RETURNING attempts")
+      .get(now(), id) as { attempts: number };
+    return updated.attempts;
   }
 
   recordResult(id: string, result: BattleResult): void {

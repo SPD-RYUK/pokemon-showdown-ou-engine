@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,8 @@ import { Prng } from '../src/engine/prng.js';
 import {
   TelemetryRecorder,
   assertCompatibleRunConfig,
+  auditPilotTelemetry,
+  loadDispatchJournal,
   officialRecords,
   summarizeLatency,
   wrapPilotTelemetry,
@@ -74,8 +76,8 @@ describe('wrapPilotTelemetry pilot-only attribution', () => {
     });
 
     // Battle 0: pilot sits p1. Battle 1 (swapped): pilot sits p2.
-    const wrappedP1 = wrapPilotTelemetry({ policy: counting('p1'), player: 'p1', battle, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'heuristic', model: null });
-    const wrappedP2opponent = wrapPilotTelemetry({ policy: counting('p2'), player: 'p2', battle, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'heuristic', model: null });
+    const wrappedP1 = wrapPilotTelemetry({ policy: counting('p1'), player: 'p1', battle, attempt: 1, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'heuristic', model: null });
+    const wrappedP2opponent = wrapPilotTelemetry({ policy: counting('p2'), player: 'p2', battle, attempt: 1, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'heuristic', model: null });
     await wrappedP1.choose(observation(battle.id), legal);
     await wrappedP2opponent.choose({ ...observation(battle.id), player: 'p2' }, legal);
 
@@ -86,7 +88,7 @@ describe('wrapPilotTelemetry pilot-only attribution', () => {
     });
 
     const otherRecorder = new TelemetryRecorder(join(dir, 'telemetry2.jsonl'), 'heuristic');
-    const wrappedSwapped = wrapPilotTelemetry({ policy: counting('p2'), player: 'p2', battle: swapped, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder: otherRecorder, armLabel: 'heuristic', model: null });
+    const wrappedSwapped = wrapPilotTelemetry({ policy: counting('p2'), player: 'p2', battle: swapped, attempt: 1, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder: otherRecorder, armLabel: 'heuristic', model: null });
     await wrappedSwapped.choose({ ...observation(swapped.id), player: 'p2' }, legal);
     expect(otherRecorder.records[0]).toMatchObject({ battleId: swapped.id, seat: 'p2', role: 'pilot' });
     expect(unused(battle)).toBe(true);
@@ -98,7 +100,7 @@ describe('wrapPilotTelemetry pilot-only attribution', () => {
     const battle = manifest().battles[0]!;
     const transport = fakeDecisionTransport({ delayMs: 1 });
     const pplx = new PplxPolicy({ rng: new Prng(3), client: new PplxDeciderClient({ apiKey: 'k', transport }) });
-    const wrapped = wrapPilotTelemetry({ policy: pplx, player: 'p1', battle, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'standard', model: 'perplexity/pplx-decider-v1.3:free' });
+    const wrapped = wrapPilotTelemetry({ policy: pplx, player: 'p1', battle, attempt: 1, deadlineMs: 1000, fallback: positionalHeuristic.create(1), recorder, armLabel: 'standard', model: 'perplexity/pplx-decider-v1.3:free' });
 
     await wrapped.choose(observation(battle.id), legal);
     await wrapped.choose(observation(battle.id), [legal[0]!]);
@@ -136,7 +138,7 @@ describe('official attempt filtering and resume', () => {
     expect(official.reduce((sum, r) => sum + r.httpAttempts, 0)).toBe(1);
   });
 
-  it('interrupt mid-battle then resume: no duplicate official decisions, no lost abandoned calls', async () => {
+  it('interruption after SQLite starts attempt 1 (no decision rows yet): resume records belong to attempt 2', async () => {
     const dir = tmp();
     const store = new ResultsStore(join(dir, 'results.sqlite'));
     stores.push(store);
@@ -145,55 +147,96 @@ describe('official attempt filtering and resume', () => {
     store.ensureBattles(m);
     const telemetryPath = join(dir, 'telemetry.jsonl');
 
-    const makeWrap = (recorder: TelemetryRecorder) => (policy: Policy, player: 'p1' | 'p2', battle: typeof m.battles[number]) => {
-      const inner = wrapPilotTelemetry({
+    // Simulate the interruption: SQLite has started attempt 1 for the first
+    // battle, but the process died before any decision was recorded.
+    const firstBattle = m.battles[0]!;
+    expect(store.markRunning(firstBattle.id)).toBe(1);
+    expect(store.getBattle(firstBattle.id)!.attempts).toBe(1);
+
+    const recorder = new TelemetryRecorder(telemetryPath, 'heuristic');
+    const wrapPolicy = (policy: Policy, player: 'p1' | 'p2', battle: typeof m.battles[number], attempt: number) =>
+      wrapPilotTelemetry({
         policy,
         player,
         battle,
+        attempt,
         deadlineMs: 1000,
         fallback: positionalHeuristic.create(5),
         recorder,
         armLabel: 'heuristic',
         model: null,
       });
-      return {
-        id: inner.id,
-        version: inner.version,
-        async choose(obs: Observation, legalActions: LegalAction[]) {
-          await new Promise(resolve => setTimeout(resolve, 5));
-          return inner.choose(obs, legalActions);
-        },
-      } as Policy;
-    };
+    await runBatch({ store, manifest: m, workers: 1, wrapPolicy });
+    expect(store.summary(m.batchId)).toMatchObject({ total: 2, completed: 2, failed: 0 });
 
-    // Attempt 1: battle timeout kills it mid-flight (after a few decisions).
-    const recorder1 = new TelemetryRecorder(telemetryPath, 'heuristic');
-    await runBatch({ store, manifest: m, workers: 1, battleTimeoutMs: 25, wrapPolicy: makeWrap(recorder1) });
-    expect(store.summary(m.batchId).failed).toBeGreaterThanOrEqual(1);
-
-    // Resume in a fresh recorder (new process equivalent): completed attempt 2.
-    const recorder2 = new TelemetryRecorder(telemetryPath, 'heuristic');
-    await runBatch({ store, manifest: m, workers: 1, retryFailed: true, wrapPolicy: makeWrap(recorder2) });
-    expect(store.summary(m.batchId).completed).toBe(2);
-
-    const all = recorder2.records;
     const rows = store.allBattles(m.batchId);
-    const completedAttempts = new Map(rows.filter(r => r.status === 'completed').map(r => [`${r.id}|${r.p1.name === 'Pilot' ? 'p1' : 'p2'}`, r.attempts]));
-    const official = officialRecords(all, completedAttempts);
+    const firstRow = rows.find(row => row.id === firstBattle.id)!;
+    expect(firstRow.attempts).toBe(2);
+    const firstRecords = recorder.records.filter(record => record.battleId === firstBattle.id);
+    expect(firstRecords.length).toBeGreaterThan(0);
+    expect(firstRecords.every(record => record.attempt === 2)).toBe(true);
+
+    const completedAttempts = new Map(
+      rows.filter(r => r.status === 'completed').map(r => [`${r.id}|${r.p1.name === 'Pilot' ? 'p1' : 'p2'}`, r.attempts]),
+    );
+    const official = officialRecords(recorder.records, completedAttempts);
     for (const row of rows) {
       const seat = row.p1.name === 'Pilot' ? 'p1' : 'p2';
       const mine = official.filter(record => record.battleId === row.id && record.seat === seat);
       const expected = row.result!.choices[seat].length + row.result!.rejected[seat].length;
       expect(mine.length).toBe(expected);
       const indexes = mine.map(record => record.decisionIndex);
-      expect(new Set(indexes).size).toBe(indexes.length); // no duplicates
+      expect(new Set(indexes).size).toBe(indexes.length);
+      expect(indexes).toEqual(Array.from({ length: expected }, (_, i) => i + 1));
     }
-    // Abandoned attempt records are retained on disk (the timed-out battle
-    // may keep writing briefly after its timeout in this process).
-    const fileLines = readFileSync(telemetryPath, 'utf8').split('\n').filter(Boolean).length;
-    expect(fileLines).toBeGreaterThanOrEqual(all.length);
-    expect(all.some(record => record.attempt === 1)).toBe(true);
+    const audit = auditPilotTelemetry(recorder.records, rows.map(row => ({
+      battleId: row.id,
+      seat: (row.p1.name === 'Pilot' ? 'p1' : 'p2') as 'p1' | 'p2',
+      attempt: row.attempts,
+      expectedDecisions: row.result!.choices[row.p1.name === 'Pilot' ? 'p1' : 'p2'].length + row.result!.rejected[row.p1.name === 'Pilot' ? 'p1' : 'p2'].length,
+    })));
+    expect(audit).toEqual({ missing: [], duplicate: [], outOfOrder: [] });
   }, 120_000);
+
+  it('auditPilotTelemetry flags missing, duplicated and out-of-order transcripts', () => {
+    const rec = (decisionIndex: number, attempt = 1) => ({
+      battleId: 'b1', seat: 'p1' as const, attempt, decisionIndex, arm: 'x', role: 'pilot' as const,
+      policyId: 'p', policyVersion: '1', model: null, latencyMs: 1, timedOut: false, deadlineMs: 10,
+      source: 'heuristic' as const, httpAttempts: 0, actionId: 'move:1',
+    });
+    const expected = [{ battleId: 'b1', seat: 'p1' as const, attempt: 1, expectedDecisions: 3 }];
+
+    expect(auditPilotTelemetry([rec(1), rec(2)], expected).missing).toEqual(['b1']);
+    expect(auditPilotTelemetry([rec(1), rec(1), rec(2), rec(3)], expected).duplicate).toEqual(['b1']);
+    expect(auditPilotTelemetry([rec(2), rec(1), rec(3)], expected).outOfOrder).toEqual(['b1']);
+    expect(auditPilotTelemetry([rec(1), rec(2), rec(3)], expected)).toEqual({ missing: [], duplicate: [], outOfOrder: [] });
+    // Records from a different attempt do not satisfy the completed attempt.
+    expect(auditPilotTelemetry([rec(1, 9), rec(2, 9), rec(3, 9)], expected).missing).toEqual(['b1']);
+  });
+
+  it('dispatch journal: intent without outcome is unknown, retained in totals, excluded from official decisions', () => {
+    const dir = tmp();
+    const journalPath = join(dir, 'dispatch-journal.jsonl');
+    const lines = [
+      { dispatchId: 'b1#a2#p1#d1#h1', arm: 'standard', battleId: 'b1', attempt: 2, seat: 'p1', decisionIndex: 1, model: 'm', phase: 'dispatch', at: 't0' },
+      { dispatchId: 'b1#a2#p1#d2#h1', arm: 'standard', battleId: 'b1', attempt: 2, seat: 'p1', decisionIndex: 2, model: 'm', phase: 'dispatch', at: 't0' },
+      { dispatchId: 'b1#a2#p1#d2#h1', arm: 'standard', battleId: 'b1', attempt: 2, seat: 'p1', decisionIndex: 2, model: 'm', phase: 'outcome', outcome: 'response', status: 200, confirmed: true, at: 't1' },
+    ];
+    writeFileSync(journalPath, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
+
+    const journal = loadDispatchJournal(journalPath);
+
+    expect(journal.totals).toMatchObject({ dispatches: 2, confirmed: 1, unknown: 1, responses: 1, errors: 0 });
+    expect(journal.unknown).toEqual(['b1#a2#p1#d1#h1']);
+    // The unknown dispatch belongs to no official decision record.
+    const official = officialRecords(
+      [{ battleId: 'b1', seat: 'p1', attempt: 2, httpAttempts: 1, source: 'live' as const, latencyMs: 5, decisionIndex: 2 }],
+      new Map([['b1|p1', 2]]),
+    );
+    expect(official).toHaveLength(1);
+    expect(journal.entries.get('b1#a2#p1#d1#h1')?.outcome).toBeUndefined();
+    expect(journal.entries.get('b1#a2#p1#d2#h1')?.outcome).toMatchObject({ outcome: 'response', confirmed: true });
+  });
 
   it('refuses to resume with an incompatible run config', () => {
     const base: PilotRunConfig = {
@@ -223,7 +266,7 @@ describe('fake provider three-arm mini comparison (known counts)', () => {
     const stdTransport = fakeDecisionTransport({ delayMs: 30 });
     const stdPolicy = new PplxPolicy({ rng: new Prng(1), client: new PplxDeciderClient({ apiKey: 'k', transport: stdTransport }) });
     const stdWrapped = wrapPilotTelemetry({
-      policy: stdPolicy, player: 'p1', battle, deadlineMs: 10,
+      policy: stdPolicy, player: 'p1', battle, attempt: 1, deadlineMs: 10,
       fallback: positionalHeuristic.create(2), recorder: recorderStd, armLabel: 'standard', model: stdPolicy.model,
     });
     await stdWrapped.choose(observation(battle.id), legal);
@@ -232,7 +275,7 @@ describe('fake provider three-arm mini comparison (known counts)', () => {
     const flashTransport = fakeDecisionTransport({ delayMs: 1, failFirstAttemptForState: true });
     const flashPolicy = new PplxPolicy({ rng: new Prng(1), client: new PplxDeciderClient({ apiKey: 'k', transport: flashTransport, sleep: async () => {} }) });
     const flashWrapped = wrapPilotTelemetry({
-      policy: flashPolicy, player: 'p1', battle, deadlineMs: 1000,
+      policy: flashPolicy, player: 'p1', battle, attempt: 1, deadlineMs: 1000,
       fallback: positionalHeuristic.create(2), recorder: recorderFlash, armLabel: 'flash', model: flashPolicy.model,
     });
     const action = await flashWrapped.choose(observation(battle.id), legal);

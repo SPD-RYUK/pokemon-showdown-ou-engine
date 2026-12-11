@@ -40,6 +40,8 @@ import {
 import { compareArms, pilotSideFromManifestBattle } from '../src/report/matching.js';
 import {
   TelemetryRecorder,
+  auditPilotTelemetry,
+  loadDispatchJournal,
   loadOrCreateRunConfig,
   officialRecords,
   summarizeLatency,
@@ -81,6 +83,7 @@ const DB_PATH = process.env.POKESHOW_DB_PATH ?? 'data/runs/pokeshow.sqlite';
 const OUT_PATH = join(dirname(DB_PATH), 'pilot-compare.json');
 const DISAGREEMENTS_PATH = join(dirname(DB_PATH), 'pilot-disagreements.json');
 const LATENCY_PATH = join(dirname(DB_PATH), 'pilot-latency.jsonl');
+const JOURNAL_PATH = join(dirname(DB_PATH), 'dispatch-journal.jsonl');
 const CREATED_AT = '2026-12-11T00:00:00.000Z';
 const DEV_PAIRS = 10;
 const DEV_SEED = 9100;
@@ -143,7 +146,7 @@ async function runArm(options: {
     battleTimeoutMs: 900_000,
     retryFailed: true,
     wrapPolicy: options.recorder
-      ? (policy: Policy, player: 'p1' | 'p2', battle) => {
+      ? (policy: Policy, player: 'p1' | 'p2', battle, attempt: number) => {
           let effective = policy;
           if (FAKE_PROVIDER && policy instanceof PplxPolicy) {
             effective = new PplxPolicy({
@@ -165,6 +168,7 @@ async function runArm(options: {
             policy: effective,
             player,
             battle,
+            attempt,
             deadlineMs: DEADLINE_MS,
             fallback: positionalHeuristic.create(987654321),
             recorder: options.recorder!,
@@ -236,7 +240,7 @@ const ARMS: ArmDef[] = [
   { label: 'flash', policyId: 'pplx-decider-flash', model: PPLX_FLASH_MODEL },
 ];
 const recorders: Record<string, TelemetryRecorder> = Object.fromEntries(
-  ARMS.map(arm => [arm.label, new TelemetryRecorder(LATENCY_PATH, arm.label)]),
+  ARMS.map(arm => [arm.label, new TelemetryRecorder(LATENCY_PATH, arm.label, JOURNAL_PATH)]),
 );
 const runConfig: PilotRunConfig = {
   schemaVersion: 1,
@@ -336,6 +340,17 @@ const armSummaries = ARMS.map(arm => {
     }
   }
   const official = officialRecords(recorder.records, completedAttempts);
+  const expectedDecisions = [...completedAttempts.entries()].map(([key, attempt]) => {
+    const [battleId, seat] = key.split('|') as [string, 'p1' | 'p2'];
+    const row = batchIds.flatMap(id => store.allBattles(id)).find(candidate => candidate.id === battleId)!;
+    return {
+      battleId,
+      seat,
+      attempt,
+      expectedDecisions: row.result!.choices[seat].length + row.result!.rejected[seat].length,
+    };
+  });
+  const telemetryAudit = auditPilotTelemetry(recorder.records, expectedDecisions);
   const latency = summarizeLatency(official);
   const deadlineFallbacks = official.filter(record => record.source === 'fallback' && record.timedOut).length;
   const apiFallbacks = official.filter(record => record.source === 'fallback' && !record.timedOut).length;
@@ -356,6 +371,7 @@ const armSummaries = ARMS.map(arm => {
     cacheHitsTotal: recorder.records.filter(record => record.source === 'cache').length,
     officialDecisions: official.length,
     recordedDecisions: recorder.records.length,
+    telemetryAudit,
   };
   if (arm.label === 'heuristic') {
     const incumbentMean = mean(cells.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean));
@@ -398,6 +414,12 @@ store.close();
   reopened.close();
 }
 
+for (const summary of armSummaries) {
+  if (summary.telemetryAudit.missing.length + summary.telemetryAudit.duplicate.length + summary.telemetryAudit.outOfOrder.length > 0) {
+    summary.complete = false;
+  }
+}
+const dispatchAudit = loadDispatchJournal(JOURNAL_PATH);
 const overallComplete = armSummaries.filter(arm => arm.label !== 'heuristic').every(arm => arm.complete);
 if (!overallComplete) allComplete = false;
 
@@ -515,7 +537,12 @@ const report = {
     cells,
     complete: allComplete,
     latencyRecords: LATENCY_PATH,
-    telemetryNote: 'per-decision telemetry (battle/attempt/seat/role/index/policy/model/source/HTTP attempts) is persisted in pilot-latency.jsonl; official latency/fallback aggregates use only each battle\'s completed attempt, abandoned-attempt calls are retained in totals',
+    telemetryNote: 'per-decision telemetry (battle/SQLite attempt/seat/role/index/policy/model/source/HTTP attempts) is persisted in pilot-latency.jsonl; official aggregates use only each battle\'s completed attempt; HTTP dispatches are journaled before sending in dispatch-journal.jsonl (intent without outcome = unknown, retained in usage totals only)',
+    dispatchJournal: {
+      path: JOURNAL_PATH,
+      totals: dispatchAudit.totals,
+      unknownIds: dispatchAudit.unknown,
+    },
     disagreements: {
       count: disagreements.length,
       comparedDecisions,

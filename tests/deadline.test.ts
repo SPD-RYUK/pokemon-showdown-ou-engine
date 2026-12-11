@@ -23,6 +23,67 @@ const observation = (): Observation =>
 
 const fallback = () => positionalHeuristic.create(1);
 
+describe('withDeadline absolute budget (controlled clock)', () => {
+  it('(a) synchronous work before the Promise consumes the budget: only the remainder is left for I/O', async () => {
+    let nowMs = 0;
+    const records: Array<{ timedOut: boolean; deadlineMissed: boolean; reason: string | null; latencyMs: number }> = [];
+    const policy: Policy = {
+      id: 'sync-then-io', version: '1',
+      async choose() {
+        nowMs += 30; // synchronous work before returning the Promise
+        await new Promise(resolve => setTimeout(resolve, 25));
+        return legal[1]!;
+      },
+    };
+    const wrapped = withDeadline(policy, {
+      deadlineMs: 50,
+      fallback: fallback(),
+      now: () => nowMs,
+      onDecision: record => records.push(record),
+    });
+
+    await wrapped.choose(observation(), legal);
+
+    // Only ~20ms remained for the 25ms I/O, so this must miss.
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 1, fallbacks: 1 });
+    expect(records[0]!.timedOut).toBe(true);
+  });
+
+  it('(b) immediate policy failure plus an 80ms fallback records both the failure and the missed deadline', async () => {
+    let nowMs = 0;
+    const records: Array<{ timedOut: boolean; deadlineMissed: boolean; reason: string | null; latencyMs: number; source: string }> = [];
+    const failing: Policy = {
+      id: 'failing', version: '1',
+      choose() {
+        throw new Error('boom');
+      },
+    };
+    const slowFallback: Policy = {
+      id: 'slow-fallback', version: '1',
+      choose() {
+        nowMs += 80;
+        return legal[0]!;
+      },
+    };
+    const wrapped = withDeadline(failing, {
+      deadlineMs: 50,
+      fallback: slowFallback,
+      now: () => nowMs,
+      onDecision: record => records.push(record),
+    });
+
+    const action = await wrapped.choose(observation(), legal);
+
+    expect(action.id).toBe('move:1');
+    expect(records).toHaveLength(1);
+    expect(records[0]!.reason).toBe('policy-error');
+    expect(records[0]!.timedOut).toBe(true);
+    expect(records[0]!.deadlineMissed).toBe(true);
+    expect(records[0]!.latencyMs).toBeGreaterThanOrEqual(80);
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 1, fallbacks: 1 });
+  });
+});
+
 describe('withDeadline', () => {
   it('passes through a fast async policy decision', async () => {
     const fast: Policy = {

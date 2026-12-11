@@ -18,6 +18,8 @@ export interface DecisionTelemetryRecord {
   model: string | null;
   latencyMs: number;
   timedOut: boolean;
+  deadlineMissed: boolean;
+  reason: string | null;
   deadlineMs: number;
   source: DecisionSource;
   httpAttempts: number;
@@ -69,12 +71,12 @@ export function loadOrCreateRunConfig(path: string, desired: PilotRunConfig): Pi
  */
 export class TelemetryRecorder {
   readonly records: DecisionTelemetryRecord[] = [];
-  private readonly maxAttemptByKey = new Map<string, number>();
   private readonly decisionCountByAttempt = new Map<string, number>();
 
   constructor(
     private readonly filePath: string,
     readonly armLabel: string,
+    private readonly journalPath?: string,
   ) {
     if (existsSync(filePath)) {
       for (const line of readFileSync(filePath, 'utf8').split('\n')) {
@@ -87,20 +89,21 @@ export class TelemetryRecorder {
         }
         if (record.arm !== armLabel) continue;
         this.records.push(record);
-        const key = `${record.battleId}|${record.seat}`;
-        this.maxAttemptByKey.set(key, Math.max(this.maxAttemptByKey.get(key) ?? 0, record.attempt));
-        const attemptKey = `${key}|${record.attempt}`;
+        const attemptKey = `${record.battleId}|${record.seat}|${record.attempt}`;
         this.decisionCountByAttempt.set(attemptKey, Math.max(this.decisionCountByAttempt.get(attemptKey) ?? 0, record.decisionIndex));
       }
     }
   }
 
-  /** Assign the next attempt number for one battle+seat in this process (continuing any persisted numbering). */
-  beginAttempt(battleId: string, seat: PlayerId): number {
-    const key = `${battleId}|${seat}`;
-    const next = (this.maxAttemptByKey.get(key) ?? 0) + 1;
-    this.maxAttemptByKey.set(key, next);
-    return next;
+  /** Next decision index for one (battle, seat, SQLite attempt). */
+  peekNextDecisionIndex(battleId: string, seat: PlayerId, attempt: number): number {
+    return (this.decisionCountByAttempt.get(`${battleId}|${seat}|${attempt}`) ?? 0) + 1;
+  }
+
+  /** Append a dispatch-journal entry (intent or outcome) for HTTP attempt reconciliation. */
+  journal(entry: DispatchJournalEntry): void {
+    if (!this.journalPath) return;
+    appendFileSync(this.journalPath, `${JSON.stringify(entry)}\n`);
   }
 
   record(input: Omit<DecisionTelemetryRecord, 'decisionIndex'>): DecisionTelemetryRecord {
@@ -114,6 +117,97 @@ export class TelemetryRecorder {
   }
 }
 
+export interface DispatchJournalEntry {
+  dispatchId: string;
+  arm?: string;
+  battleId?: string;
+  attempt?: number;
+  seat?: string;
+  decisionIndex?: number;
+  model: string;
+  phase: 'dispatch' | 'outcome';
+  outcome?: 'response' | 'error' | 'cancelled';
+  status?: number;
+  confirmed?: boolean;
+  errorCode?: string;
+  at: string;
+}
+
+export interface DispatchJournalAudit {
+  entries: Map<string, { dispatch: DispatchJournalEntry; outcome?: DispatchJournalEntry }>;
+  unknown: string[];
+  totals: { dispatches: number; confirmed: number; unknown: number; responses: number; errors: number };
+}
+
+/**
+ * Load the dispatch journal. A dispatch with an intent record but no outcome
+ * record (e.g. the process was killed mid-request) is `unknown`: it stays
+ * out of official decision statistics and is retained here for usage audit.
+ * `confirmed` outcomes are those where a provider response was received.
+ */
+export function loadDispatchJournal(path: string): DispatchJournalAudit {
+  const entries = new Map<string, { dispatch: DispatchJournalEntry; outcome?: DispatchJournalEntry }>();
+  if (existsSync(path)) {
+    for (const line of readFileSync(path, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      let entry: DispatchJournalEntry;
+      try {
+        entry = JSON.parse(line) as DispatchJournalEntry;
+      } catch {
+        continue;
+      }
+      const existing = entries.get(entry.dispatchId) ?? { dispatch: entry };
+      if (entry.phase === 'dispatch') existing.dispatch = entry;
+      else existing.outcome = entry;
+      entries.set(entry.dispatchId, existing);
+    }
+  }
+  const unknown = [...entries.values()].filter(entry => !entry.outcome).map(entry => entry.dispatch.dispatchId).sort();
+  const outcomes = [...entries.values()].map(entry => entry.outcome).filter(Boolean);
+  return {
+    entries,
+    unknown,
+    totals: {
+      dispatches: entries.size,
+      confirmed: outcomes.filter(outcome => outcome!.confirmed).length,
+      unknown: unknown.length,
+      responses: outcomes.filter(outcome => outcome!.outcome === 'response').length,
+      errors: outcomes.filter(outcome => outcome!.outcome === 'error' || outcome!.outcome === 'cancelled').length,
+    },
+  };
+}
+
+export interface PilotTelemetryAudit {
+  missing: string[];
+  duplicate: string[];
+  outOfOrder: string[];
+}
+
+/**
+ * Flag completed pilot transcripts whose official telemetry is missing,
+ * duplicated or out of order, against the expected decision count per battle
+ * (accepted + rejected pilot choices from the stored result).
+ */
+export function auditPilotTelemetry(
+  records: ReadonlyArray<{ battleId: string; seat: string; attempt: number; decisionIndex: number }>,
+  expected: ReadonlyArray<{ battleId: string; seat: PlayerId; attempt: number; expectedDecisions: number }>,
+): PilotTelemetryAudit {
+  const missing: string[] = [];
+  const duplicate: string[] = [];
+  const outOfOrder: string[] = [];
+  for (const exp of expected) {
+    const mine = records.filter(record => record.battleId === exp.battleId && record.seat === exp.seat && record.attempt === exp.attempt);
+    const indexes = mine.map(record => record.decisionIndex);
+    if (mine.length < exp.expectedDecisions) missing.push(exp.battleId);
+    if (new Set(indexes).size !== indexes.length || mine.length > exp.expectedDecisions) duplicate.push(exp.battleId);
+    const inOrder = indexes.every((value, i) => value === i + 1);
+    if (!inOrder && mine.length === exp.expectedDecisions && new Set(indexes).size === indexes.length) {
+      outOfOrder.push(exp.battleId);
+    }
+  }
+  return { missing: missing.sort(), duplicate: duplicate.sort(), outOfOrder: outOfOrder.sort() };
+}
+
 /**
  * Wrap only the pilot seat of one battle with deadline enforcement +
  * telemetry. The opponent seat is returned unchanged and never timed, so
@@ -123,6 +217,8 @@ export function wrapPilotTelemetry(options: {
   policy: Policy;
   player: PlayerId;
   battle: ScheduledBattle;
+  /** SQLite attempt number assigned by the runner for this battle run. */
+  attempt: number;
   deadlineMs: number;
   fallback: Policy;
   recorder: TelemetryRecorder;
@@ -132,15 +228,14 @@ export function wrapPilotTelemetry(options: {
   const pilotSide = pilotSideFromManifestBattle(options.battle, options.policy.id);
   if (options.player !== pilotSide) return options.policy;
 
-  const attempt = options.recorder.beginAttempt(options.battle.id, options.player);
-  return withDeadline(options.policy, {
+  const deadlineWrapped = withDeadline(options.policy, {
     deadlineMs: options.deadlineMs,
     fallback: options.fallback,
     onDecision: record => {
       options.recorder.record({
         arm: options.armLabel,
         battleId: options.battle.id,
-        attempt,
+        attempt: options.attempt,
         seat: options.player,
         role: 'pilot',
         policyId: options.policy.id,
@@ -148,6 +243,8 @@ export function wrapPilotTelemetry(options: {
         model: options.model,
         latencyMs: record.latencyMs,
         timedOut: record.timedOut,
+        deadlineMissed: record.deadlineMissed,
+        reason: record.reason,
         deadlineMs: options.deadlineMs,
         source: record.source,
         httpAttempts: record.httpAttempts,
@@ -155,6 +252,24 @@ export function wrapPilotTelemetry(options: {
       });
     },
   });
+
+  const setter = (options.policy as { setDispatchContext?: (ctx: unknown) => void }).setDispatchContext;
+  if (typeof setter !== 'function') return deadlineWrapped;
+  return {
+    id: options.policy.id,
+    version: options.policy.version,
+    async choose(observation, legalActions, chooseOptions) {
+      setter.call(options.policy, {
+        battleId: options.battle.id,
+        attempt: options.attempt,
+        seat: options.player,
+        arm: options.armLabel,
+        decisionIndex: options.recorder.peekNextDecisionIndex(options.battle.id, options.player, options.attempt),
+        journal: (entry: DispatchJournalEntry) => options.recorder.journal(entry),
+      });
+      return deadlineWrapped.choose(observation, legalActions, chooseOptions);
+    },
+  };
 }
 
 /**

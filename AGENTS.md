@@ -84,9 +84,11 @@ checks, and the evidence required for the next review.
   comparisons audit every observed row against both arms' frozen manifests
   (matchup, opponent, pilot side, simulator seed and role policy seeds);
   incomplete coverage withholds promotion. Pilot telemetry is pilot-seat
-  only, tied to battle attempts; official latency/fallback aggregates use
-  each battle's completed attempt, and a resume must match the frozen run
-  config (deadline, models, policies) or it is refused.
+  only, tied to SQLite battle attempts; official latency/fallback aggregates
+  use each battle's completed attempt, HTTP dispatches are journaled before
+  sending (intent without outcome = unknown, usage-audit only), and a resume
+  must match the frozen run config (deadline, models, policies) or it is
+  refused.
 - Promotion decisions use paired seeds, ties as half a win, and the lower bound
   of a paired 95% confidence interval above zero.
 - Record durable behavior preferences in this file or the parent

@@ -120,7 +120,7 @@ export interface Observation {
 export interface Policy {
   readonly id: string;
   readonly version: string;
-  choose(observation: Observation, legalActions: LegalAction[]): LegalAction;
+  choose(observation: Observation, legalActions: LegalAction[]): LegalAction | Promise<LegalAction>;
 }
 
 export interface PolicyFactory {

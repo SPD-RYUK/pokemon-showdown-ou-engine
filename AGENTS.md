@@ -59,7 +59,12 @@ checks, and the evidence required for the next review.
 - Storage: SQLite first. Node's built-in `node:sqlite` is the default driver so
   there is no native build step; keep SQL portable if PostgreSQL is evaluated.
 - Secrets: only through `.env` (ignored). `.env.example` documents every
-  variable. No API key is required for the local-first release.
+  variable. No API key is required for the local-first release. The PPLX
+  Decider client (`src/policies/pplx.ts`) sends the key only in the
+  Authorization header, validates the returned choice/probabilities against
+  the legal candidates, caches by model+state+candidates, and falls back to
+  the positional evaluator on any failure; the key never appears in logs or
+  reports.
 - TypeScript and Node run orchestration and live inference. Python is added for
   offline training only when an experiment needs it.
 - The DOX chain is binding: read `/Users/saatvikpdixit/Documents/Code/AGENTS.md`
@@ -101,6 +106,8 @@ checks, and the evidence required for the next review.
   stored-turn counts from public logs (source DB opened read-only).
 - `npx tsx scripts/audit-pairing.ts <db> <candidate-batch> <incumbent-batch> <incumbent-policy> [candidate-policy]`
   — recompute one experiment cell's matchup/seed/side audit from stored rows.
+- `npm run pplx-smoke` — one live PPLX Decider decision (exit 0 only on a
+  valid choice; reports model, chosen action, latency and fallback use).
 - Reliability evidence lives in run manifests under `data/runs/` (ignored) and
   is summarized in the handoff report.
 

@@ -19,6 +19,7 @@
     "replay": "tsx src/cli.ts replay",
     "report": "tsx src/cli.ts report",
     "benchmark": "tsx src/cli.ts benchmark",
+    "pplx-smoke": "tsx src/cli.ts pplx-smoke",
     "reliability": "tsx scripts/reliability.ts",
     "team-search": "tsx scripts/team-search.ts",
     "pilot-compare": "tsx scripts/pilot-compare.ts",

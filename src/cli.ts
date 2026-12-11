@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { validateTeamFile } from './engine/validate.js';
 import { policyVersion } from './policies/index.js';
+import { runPplxSmoke } from './policies/pplx-smoke.js';
 import { buildBatchReport } from './report/batch-report.js';
 import { buildBenchmarkSpec, runBenchmark } from './report/benchmark.js';
 import { replayBatch } from './report/replay.js';
@@ -25,6 +26,7 @@ const USAGE = `pokeshow-ai CLI
   benchmark --id <id> [--pairs 20] [--seed 9000] [--pilot positional-heuristic]
             [--incumbent greedy-damage] [--opponents random-legal] [--archetypes offense,balance,stall]
             [--turn-budget-ms 5000]
+  pplx-smoke [--timeout-ms 10000]   one live PPLX decision; exit 0 only on a valid choice
 
 Common options:
   --db <path>              SQLite database (default ${DEFAULT_DB})
@@ -420,6 +422,32 @@ async function benchmarkCommand(args: string[]): Promise<number> {
   }
 }
 
+async function pplxSmokeCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      'timeout-ms': { type: 'string', default: '10000' },
+    },
+  });
+  const timeoutMs = Number(values['timeout-ms']);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    console.error('--timeout-ms must be a positive number');
+    return 2;
+  }
+  // Key comes from .env via loadEnv() in main(); it is never printed here.
+  const report = await runPplxSmoke({
+    apiKey: process.env.OPENROUTER_API_KEY || undefined,
+    timeoutMs,
+  });
+  console.log(JSON.stringify(report, null, 2));
+  console.log(
+    report.valid
+      ? `pplx-smoke PASS: ${report.model} chose ${report.chosenAction!.id} in ${report.latencyMs}ms (fallback=${report.fallbackUsed})`
+      : `pplx-smoke FAIL: no valid choice from ${report.model} (reason=${report.reason}, fallback=${report.fallbackUsed})`,
+  );
+  return report.valid ? 0 : 1;
+}
+
 async function main(argv: string[]): Promise<number> {
   loadEnv();
   const [command, ...rest] = argv;
@@ -436,6 +464,8 @@ async function main(argv: string[]): Promise<number> {
       return reportCommand(rest);
     case 'benchmark':
       return benchmarkCommand(rest);
+    case 'pplx-smoke':
+      return pplxSmokeCommand(rest);
     case undefined:
     case '--help':
     case '-h':

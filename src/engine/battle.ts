@@ -87,7 +87,7 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
     const policy = config[id].policy;
     const session = new ChoiceSession();
 
-    const decide = (request: ChoiceRequest, retry = false) => {
+    const decide = async (request: ChoiceRequest, retry = false) => {
       const type = requestType(request);
       if (type === 'wait') {
         result.waits[id]++;
@@ -98,7 +98,7 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
         throw new Error(`Battle ${config.id} ${id}: no legal actions left for request ${request.rqid ?? -1}`);
       }
       const observation = view.observe({ battleId: config.id, format: config.format, request, requestType: type });
-      const chosen = policy.choose(observation, legal);
+      const chosen = await policy.choose(observation, legal);
       const action = legal.find(candidate => candidate.id === chosen.id);
       if (!action) {
         throw new Error(
@@ -114,7 +114,7 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
         if (!line) continue;
         if (line.startsWith('|request|')) {
           session.acceptPending();
-          decide(JSON.parse(line.slice(9)) as ChoiceRequest);
+          await decide(JSON.parse(line.slice(9)) as ChoiceRequest);
         } else if (line.startsWith('|error|')) {
           const error = line.slice(7);
           if (error.startsWith('[Unavailable choice]')) {
@@ -125,7 +125,7 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
           } else {
             // [Invalid choice]: no updated request follows; retry this decision now.
             const retry = session.reject(error);
-            if (retry) decide(retry.request, true);
+            if (retry) await decide(retry.request, true);
           }
         } else if (line.startsWith('|win|')) {
           result.winner = nameToPlayer.get(line.slice(5)) ?? null;

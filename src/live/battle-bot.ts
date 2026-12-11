@@ -126,24 +126,40 @@ export class BattleBot {
     });
 
     const started = performance.now();
-    const chosen = this.policy.choose(observation, legal);
-    const elapsed = performance.now() - started;
-
-    let action = legal.find(candidate => candidate.id === chosen.id);
-    if (!action) {
-      this.stats.rejected++;
-      action = legal[0]!;
-    }
-    if (elapsed > this.deadlineMs) {
+    const chosenResult = this.policy.choose(observation, legal);
+    let action: LegalAction;
+    if (chosenResult instanceof Promise) {
+      // Async policies (e.g. PPLX) cannot block this synchronous adapter:
+      // discard the late result and submit the local fallback now. Deadline
+      // enforcement for async work belongs to the live-adapter repair (task 5).
+      void chosenResult.catch(() => {});
       this.stats.missedDeadline++;
       this.stats.fallbacks++;
-      action = this.fallback.choose(observation, legal);
+      action = this.syncFallback(observation, legal);
+    } else {
+      const elapsed = performance.now() - started;
+      action = legal.find(candidate => candidate.id === chosenResult.id) ?? legal[0]!;
+      if (!legal.some(candidate => candidate.id === chosenResult.id)) this.stats.rejected++;
+      if (elapsed > this.deadlineMs) {
+        this.stats.missedDeadline++;
+        this.stats.fallbacks++;
+        action = this.syncFallback(observation, legal);
+      }
     }
 
     this.pending = { rqid, request, legal, action };
     this.lastRqid = Math.max(this.lastRqid, rqid);
     this.send(action.choice);
     this.stats.decisions++;
+  }
+
+  private syncFallback(observation: import('../engine/types.js').Observation, legal: LegalAction[]): LegalAction {
+    const result = this.fallback.choose(observation, legal);
+    if (result instanceof Promise) {
+      void result.catch(() => {});
+      return legal[0]!;
+    }
+    return legal.find(candidate => candidate.id === result.id) ?? result;
   }
 
   private handleError(message: string): void {

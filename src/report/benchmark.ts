@@ -167,9 +167,9 @@ export async function runBenchmark(options: {
   const wrapPolicy = (policy: Policy): Policy => ({
     id: policy.id,
     version: policy.version,
-    choose(observation, legalActions) {
+    async choose(observation, legalActions) {
       const t0 = performance.now();
-      const action = policy.choose(observation, legalActions);
+      const action = await policy.choose(observation, legalActions);
       const elapsed = performance.now() - t0;
       const samples = latencySamples.get(policy.id) ?? [];
       samples.push(elapsed);

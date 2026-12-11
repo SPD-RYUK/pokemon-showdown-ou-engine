@@ -1,24 +1,27 @@
 /**
- * Section 2 team-generation experiment.
+ * Section 2 team-generation experiment (repaired pairing).
  *
- * Evolutionary search over legal teams with the pilot frozen, then an
- * equal-budget comparison of the best generated challenger against the
- * strongest curated team on fresh opponents and seeds.
+ * Development phase freezes the strongest curated team. Evolutionary search
+ * then runs with the pilot frozen. Final phase compares the generated
+ * champion against the frozen curated incumbent on a fresh paired schedule
+ * (shared experiment identity, seeds and sides), one score difference per
+ * side-swapped pair.
  *
- * Usage: npm run team-search
+ * Usage: npm run team-search   (POKESHOW_DB_PATH selects the database;
+ * outputs are written beside it, never over another run's artifacts)
  */
+import { dirname, join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { policyVersion } from '../src/policies/index.js';
-import { pilotScore } from '../src/report/benchmark.js';
-import { pairedInterval } from '../src/report/stats.js';
+import { compareArms, pilotScore } from '../src/report/matching.js';
+import { pairedInterval, type Interval } from '../src/report/stats.js';
 import { buildPairedManifest, loadTeamRef, type TeamRef } from '../src/schedule/manifest.js';
 import { runBatch } from '../src/schedule/runner.js';
 import { ResultsStore, type BattleRow } from '../src/storage/sqlite.js';
 import { defaultPools, evolveTeams, screenTeam, type TeamCandidate } from '../src/team/evolution.js';
 
 const DB_PATH = process.env.POKESHOW_DB_PATH ?? 'data/runs/pokeshow.sqlite';
-const OUT_DIR = 'data/runs/team-search';
+const OUT_DIR = join(dirname(DB_PATH), 'team-search');
 const CREATED_AT = '2026-12-11T00:00:00.000Z';
 const PILOT = 'positional-heuristic';
 const OPPONENT_POLICY = 'greedy-damage';
@@ -26,7 +29,10 @@ const POPULATION = 20;
 const GENERATIONS = 2;
 const SURVIVORS = 4;
 const PAIRS_PER_EVALUATION = 2;
+const DEV_PAIRS = 4;
+const DEV_SEED = 6000;
 const FINAL_PAIRS = 20;
+const FINAL_SEED = 7777;
 
 const store = new ResultsStore(DB_PATH);
 const curated = [
@@ -35,33 +41,46 @@ const curated = [
   loadTeamRef('stall', 'data/teams/curated/stall.txt'),
 ];
 const pools = defaultPools();
-const searchOpponent = curated[0]!; // offense during search
-const finalOpponent = curated[1]!; // balance on fresh final evaluation
+const searchOpponent = curated[0]!; // offense during search (development data)
+const finalOpponent = curated[2]!; // stall: held-out archetype for the final
+const devOpponentTeams = [curated[0]!, curated[1]!];
 const pilotVersion = policyVersion(PILOT);
 
 function asRef(candidate: TeamCandidate): TeamRef {
   return { id: candidate.id, text: candidate.text, hash: candidate.hash, source: 'generated' };
 }
 
-/** Mean pilot score per seed pair for one batch. */
-function pairScores(batchId: string): number[] {
-  const bySeed = new Map<string, BattleRow[]>();
-  for (const row of store.completedBattles(batchId)) {
-    const key = row.seed.join(',');
-    bySeed.set(key, [...(bySeed.get(key) ?? []), row]);
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
+const unbounded = (diffs: number[]): Interval =>
+  diffs.length > 0 ? pairedInterval(diffs) : { n: 0, mean: 0, lower: -Infinity, upper: Infinity };
+
+/** Mean pilot score per side-swapped pair, in pair order; incomplete pairs are skipped and counted. */
+function pairScoresFromRows(rows: BattleRow[]): { scores: number[]; failed: number } {
+  const byPair = new Map<number, number[]>();
+  let failed = 0;
+  for (const row of rows) {
+    if (row.status !== 'completed' || !row.result) {
+      failed++;
+      continue;
+    }
+    const pairIndex = Math.floor(row.index / 2);
+    byPair.set(pairIndex, [...(byPair.get(pairIndex) ?? []), pilotScore(row, PILOT)]);
   }
-  return [...bySeed.values()]
-    .filter(group => group.length === 2)
-    .map(group => group.reduce((sum, row) => sum + pilotScore(row, PILOT), 0) / group.length);
+  const scores = [...byPair.entries()]
+    .filter(([, values]) => values.length === 2)
+    .sort(([a], [b]) => a - b)
+    .map(([, values]) => mean(values));
+  return { scores, failed };
 }
 
 async function evaluateVs(
   team: TeamRef,
   opponent: TeamRef,
-  options: { batchId: string; pairs: number; baseSeed: number },
-): Promise<number[]> {
+  options: { batchId: string; experimentId: string; pairs: number; baseSeed: number },
+): Promise<BattleRow[]> {
   const manifest = buildPairedManifest({
     batchId: options.batchId,
+    experimentId: options.experimentId,
     pairs: options.pairs,
     baseSeed: options.baseSeed,
     workers: 2,
@@ -72,10 +91,34 @@ async function evaluateVs(
   store.saveManifest(manifest);
   store.ensureBattles(manifest);
   await runBatch({ store, manifest, workers: 2 });
-  return pairScores(options.batchId);
+  return store.allBattles(options.batchId);
 }
 
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
+// --- Development: freeze the strongest curated team before any final schedule ---
+const devTable: Array<{ teamId: string; meanScore: number; battles: number; complete: boolean }> = [];
+for (const team of curated) {
+  const scores: number[] = [];
+  let battles = 0;
+  let complete = true;
+  for (const opponentTeam of devOpponentTeams) {
+    const rows = await evaluateVs(team, opponentTeam, {
+      batchId: `ts-dev-${team.id}__vs__${opponentTeam.id}`,
+      experimentId: `ts-dev-${team.id}-vs-${opponentTeam.id}`,
+      pairs: DEV_PAIRS,
+      baseSeed: DEV_SEED,
+    });
+    battles += rows.length;
+    const { scores: pairScores, failed } = pairScoresFromRows(rows);
+    scores.push(...pairScores);
+    if (failed > 0 || pairScores.length !== DEV_PAIRS) complete = false;
+  }
+  devTable.push({ teamId: team.id, meanScore: mean(scores), battles, complete });
+}
+const frozenIncumbent = [...devTable]
+  .filter(entry => entry.complete)
+  .sort((a, b) => b.meanScore - a.meanScore || a.teamId.localeCompare(b.teamId))[0]!;
+const incumbentTeam = curated.find(team => team.id === frozenIncumbent.teamId)!;
+
 const evaluationLog: Array<{ generation: number; candidate: string; score: number; screen: number }> = [];
 
 const result = await evolveTeams({
@@ -87,11 +130,13 @@ const result = await evolveTeams({
   initial: curated.map(team => team.text),
   pools,
   evaluate: async (candidate, generation) => {
-    const scores = await evaluateVs(asRef(candidate), searchOpponent, {
+    const rows = await evaluateVs(asRef(candidate), searchOpponent, {
       batchId: `ts-g${generation}-${candidate.id}`,
+      experimentId: `ts-g${generation}`,
       pairs: PAIRS_PER_EVALUATION,
       baseSeed: 5000 + generation,
     });
+    const { scores } = pairScoresFromRows(rows);
     const screen = screenTeam(candidate.text);
     const score = mean(scores) + screen.score / 1e6; // screen only breaks ties
     evaluationLog.push({ generation, candidate: candidate.id, score, screen: screen.score });
@@ -111,6 +156,7 @@ writeFileSync(
       screen: championScreen,
       searchScore: result.champion.score,
       searchOpponent: searchOpponent.id,
+      devSelection: { table: devTable, frozenIncumbentTeamId: frozenIncumbent.teamId },
       generations: result.generations.map(generation => ({
         generation: generation.generation,
         survivors: generation.survivors.map(entry => ({ id: entry.candidate.id, score: entry.score })),
@@ -124,47 +170,69 @@ writeFileSync(
   )}\n`,
 );
 
-// Equal-budget final evaluation: every finalist gets the same pairs, seeds and
-// opponent. Pair k shares the simulator seed across finalists, so team scores
-// can be differenced pair by pair.
-const finalists: TeamRef[] = [...curated, asRef(champion)];
-const finalScores = new Map<string, number[]>();
-for (const team of finalists) {
-  finalScores.set(
-    team.id,
-    await evaluateVs(team, finalOpponent, { batchId: `ts-final-${team.id}`, pairs: FINAL_PAIRS, baseSeed: 7777 }),
-  );
-}
-
-const ranked = [...finalScores.entries()]
-  .map(([id, scores]) => ({ id, mean: mean(scores) }))
-  .sort((a, b) => b.mean - a.mean);
-const bestCurated = ranked.find(entry => entry.id !== champion.id)!;
-const championScores = finalScores.get(champion.id)!;
-const curatedScores = finalScores.get(bestCurated.id)!;
-const pairedDiffs = championScores.map((score, index) => score - (curatedScores[index] ?? 0));
-const interval = pairedInterval(pairedDiffs);
+// --- Final: champion vs frozen incumbent on one fresh paired schedule ---
+const championRows = await evaluateVs(asRef(champion), finalOpponent, {
+  batchId: `ts-final-${champion.id}`,
+  experimentId: 'ts-final',
+  pairs: FINAL_PAIRS,
+  baseSeed: FINAL_SEED,
+});
+const incumbentRows = await evaluateVs(incumbentTeam, finalOpponent, {
+  batchId: `ts-final-${incumbentTeam.id}`,
+  experimentId: 'ts-final',
+  pairs: FINAL_PAIRS,
+  baseSeed: FINAL_SEED,
+});
+const comparison = compareArms(championRows, incumbentRows, { pilotPolicyId: PILOT });
+const interval = unbounded(comparison.diffs);
+const candidateMean = mean(comparison.pairs.map(pair => pair.candidateScore));
+const incumbentMean = mean(comparison.pairs.map(pair => pair.incumbentScore));
 
 const decision = {
   pilot: `${PILOT}@${pilotVersion}`,
-  opponent: { policy: OPPONENT_POLICY, team: finalOpponent.id },
-  seeds: { baseSeed: 7777, pairs: FINAL_PAIRS },
-  finalists: ranked,
-  matchupTable: Object.fromEntries(
-    finalists.map(team => [
-      team.id,
-      { pairs: FINAL_PAIRS, battles: FINAL_PAIRS * 2, mean: mean(finalScores.get(team.id)!), pairScores: finalScores.get(team.id) },
-    ]),
-  ),
-  champion: { id: champion.id, mean: mean(championScores) },
-  bestCurated: { id: bestCurated.id, mean: bestCurated.mean },
-  worstPerformingMatchups: ranked.filter(entry => entry.id !== champion.id).slice(0, 2),
-  pairedDiff: interval,
-  promoted: interval.lower > 0,
+  devSelection: {
+    table: devTable,
+    frozenIncumbentTeamId: frozenIncumbent.teamId,
+    opponentTeams: devOpponentTeams.map(team => team.id),
+    opponentPolicy: OPPONENT_POLICY,
+    pairsPerPairing: DEV_PAIRS,
+    baseSeed: DEV_SEED,
+  },
+  final: {
+    opponent: { policy: OPPONENT_POLICY, team: finalOpponent.id },
+    seeds: { baseSeed: FINAL_SEED, pairs: FINAL_PAIRS },
+    experimentId: 'ts-final',
+    candidateBatchId: `ts-final-${champion.id}`,
+    incumbentBatchId: `ts-final-${incumbentTeam.id}`,
+    audit: {
+      complete: comparison.complete,
+      problems: comparison.problems,
+      counts: comparison.counts,
+    },
+    matchupTable: comparison.pairs.map(pair => ({
+      pairIndex: pair.pairIndex,
+      candidateScore: pair.candidateScore,
+      incumbentScore: pair.incumbentScore,
+      diff: pair.diff,
+    })),
+    champion: { id: champion.id, mean: candidateMean },
+    incumbent: { id: incumbentTeam.id, mean: incumbentMean },
+    worstOpponentMatchup: {
+      opponentTeam: finalOpponent.id,
+      opponentPolicy: OPPONENT_POLICY,
+      candidateMean,
+      incumbentMean,
+    },
+    pairedDiff: interval,
+    promoted: comparison.complete && interval.lower > 0,
+  },
 };
 writeFileSync(join(OUT_DIR, 'decision.json'), `${JSON.stringify(decision, null, 2)}\n`);
 
 console.log(`team search: ${POPULATION} teams x ${GENERATIONS} generations, pilot ${PILOT}@${pilotVersion}`);
+console.log(
+  `development freeze: ${devTable.map(entry => `${entry.teamId}=${entry.meanScore.toFixed(3)}`).join(' ')} -> incumbent ${frozenIncumbent.teamId}`,
+);
 for (const generation of result.generations) {
   console.log(
     `  gen ${generation.generation}: best ${generation.survivors[0]!.score.toFixed(3)} ` +
@@ -173,10 +241,19 @@ for (const generation of result.generations) {
   );
 }
 console.log(`champion ${champion.id} screen=${JSON.stringify(championScreen)}`);
-console.log(`final: ${ranked.map(entry => `${entry.id}=${entry.mean.toFixed(3)}`).join(' ')}`);
 console.log(
-  `promotion: ${decision.promoted ? 'PROMOTED' : 'NOT PROMOTED'} champion ${champion.id} vs ${bestCurated.id} ` +
+  `pairing audit: complete=${comparison.complete} pairs=${comparison.counts.completePairs}/${comparison.counts.expectedPairs} ` +
+    `matchedBattles=${comparison.counts.matchedBattles} missing=${comparison.problems.missing.length} ` +
+    `duplicate=${comparison.problems.duplicate.length} failed=${comparison.problems.failed.length} ` +
+    `seedMismatches=${comparison.problems.seedMismatches.length}`,
+);
+console.log(
+  `final vs ${finalOpponent.id}: champion ${candidateMean.toFixed(3)} incumbent ${incumbentTeam.id} ${incumbentMean.toFixed(3)}`,
+);
+console.log(
+  `promotion: ${decision.final.promoted ? 'PROMOTED' : 'NOT PROMOTED'} champion ${champion.id} vs ${incumbentTeam.id} ` +
     `diff ${interval.mean.toFixed(3)} [${interval.lower.toFixed(3)}, ${interval.upper.toFixed(3)}]`,
 );
 
 store.close();
+process.exitCode = comparison.complete ? 0 : 1;

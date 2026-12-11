@@ -43,12 +43,20 @@ describe('runBenchmark', () => {
 
     expect(report.pairings).toHaveLength(1);
     expect(report.pairings[0]!.battles).toBe(4);
+    expect(report.pairings[0]!.incumbentBattles).toBe(4);
     expect(report.pairings[0]!.pairs).toBe(2);
     expect(report.pairings[0]!.diff.n).toBe(2);
+    expect(report.pairings[0]!.complete).toBe(true);
     expect(report.pairings[0]!.status).toMatchObject({ total: 4, completed: 4, failed: 0 });
+    expect(report.pairings[0]!.incumbentStatus).toMatchObject({ total: 4, completed: 4, failed: 0 });
     expect(report.latency['positional-heuristic']!.samples).toBeGreaterThan(0);
+    expect(report.latency['greedy-damage']!.samples).toBeGreaterThan(0);
     expect(report.latency['random-legal']!.samples).toBeGreaterThan(0);
-    expect(report.promotion).toMatchObject({ candidate: 'positional-heuristic@1.0.0', incumbent: 'random-legal' });
+    expect(report.promotion).toMatchObject({
+      candidate: 'positional-heuristic@1.1.0',
+      incumbent: 'greedy-damage@1.1.0',
+      complete: true,
+    });
     expect(report.missingCoverage.some(item => item.includes('independent'))).toBe(true);
   }, 120_000);
 

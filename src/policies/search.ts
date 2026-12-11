@@ -59,7 +59,7 @@ export function searchWorlds(
  */
 export class OneTurnSearchPolicy implements Policy {
   readonly id = 'search-oneturn';
-  readonly version = '1.0.0';
+  readonly version = '1.1.0';
 
   constructor(
     private readonly rng: Prng,
@@ -100,7 +100,7 @@ export class OneTurnSearchPolicy implements Policy {
 
 export const searchOneTurn: PolicyFactory = {
   id: 'search-oneturn',
-  version: '1.0.0',
+  version: '1.1.0',
   create(seed: number): Policy {
     return new OneTurnSearchPolicy(new Prng(seed));
   },

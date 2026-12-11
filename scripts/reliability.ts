@@ -7,15 +7,18 @@
  * Usage: npm run reliability
  */
 import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { policyVersion } from '../src/policies/index.js';
-import { buildBatchReport } from '../src/report/batch-report.js';
+import { auditStoredTurns, buildBatchReport } from '../src/report/batch-report.js';
 import { replayBatch } from '../src/report/replay.js';
 import { buildManifest, loadTeamRef } from '../src/schedule/manifest.js';
 import { runBatch } from '../src/schedule/runner.js';
 import { ResultsStore } from '../src/storage/sqlite.js';
 
 const DB_PATH = process.env.POKESHOW_DB_PATH ?? 'data/runs/pokeshow.sqlite';
-const WORKER_CHECK_DB = 'data/runs/worker-check.sqlite';
+// Worker-check lives next to the main database so a fresh run directory never
+// touches another run's artifacts.
+const WORKER_CHECK_DB = process.env.POKESHOW_WORKER_CHECK_DB ?? join(dirname(DB_PATH), 'worker-check.sqlite');
 const BATTLES_PER_BATCH = 100;
 const WORKERS = 2;
 const CREATED_AT = '2026-12-11T00:00:00.000Z';
@@ -76,7 +79,8 @@ for (const spec of SPECS) {
   store.saveManifest(manifest);
   store.ensureBattles(manifest);
   const run = await runBatch({ store, manifest, workers: WORKERS });
-  const replay = await replayBatch({ store, manifest });
+  const replay = await replayBatch({ store, manifest, policyRerun: true });
+  const turnAudit = auditStoredTurns(store, spec.batchId);
   const report = buildBatchReport(store, spec.batchId);
   const status = report.status;
 
@@ -84,14 +88,23 @@ for (const spec of SPECS) {
     status.total === BATTLES_PER_BATCH &&
     status.completed === BATTLES_PER_BATCH &&
     status.failed === 0 &&
-    replay.mismatches.length === 0 &&
-    replay.failures.length === 0;
+    replay.playback.matched === BATTLES_PER_BATCH &&
+    replay.playback.issues.length === 0 &&
+    replay.playback.failures.length === 0 &&
+    replay.policyRerun.matched === BATTLES_PER_BATCH &&
+    replay.policyRerun.mismatches.length === 0 &&
+    replay.policyRerun.failures.length === 0 &&
+    replay.turnAgreement.matched === BATTLES_PER_BATCH &&
+    replay.turnAgreement.mismatches.length === 0 &&
+    turnAudit.matched === turnAudit.checked;
   if (!ok) failedBatches++;
 
   console.log(
     `${spec.batchId} ${ok ? 'OK  ' : 'FAIL'} ` +
       `completed=${status.completed}/${status.total} failed=${status.failed} ` +
-      `replay=${replay.matched}/${replay.checked} mismatches=${replay.mismatches.length} replayFailures=${replay.failures.length} ` +
+      `playback=${replay.playback.matched}/${replay.playback.checked} issues=${replay.playback.issues.length} ` +
+      `policyRerun=${replay.policyRerun.matched}/${replay.policyRerun.checked} ` +
+      `turnAgreement=${replay.turnAgreement.matched}/${replay.turnAgreement.checked} ` +
       `p1wins=${report.outcomes.p1} p2wins=${report.outcomes.p2} ties=${report.outcomes.ties} ` +
       `turns(mean=${report.turns.mean}) rejected=${report.rejectedChoices} waits=${report.waits} ` +
       `newlyRan=${run.completed}/${run.attempted}`,
@@ -108,11 +121,11 @@ checkStore.saveManifest(reference);
 checkStore.ensureBattles(reference);
 await runBatch({ store: checkStore, manifest: reference, workers: 1 });
 
-let workerMismatches = 0;
+let workerMismatchIds: string[] = [];
 for (const row of checkStore.completedBattles('rel-01')) {
   const expected = referenceRows.get(row.id);
   if (!expected) {
-    workerMismatches++;
+    workerMismatchIds.push(row.id);
     continue;
   }
   const actual = row.result!;
@@ -121,7 +134,7 @@ for (const row of checkStore.completedBattles('rel-01')) {
     actual.turns !== expected.turns ||
     JSON.stringify(actual.choices) !== JSON.stringify(expected.choices)
   ) {
-    workerMismatches++;
+    workerMismatchIds.push(row.id);
   }
 }
 const workerSummary = checkStore.summary('rel-01');
@@ -129,9 +142,9 @@ checkStore.close();
 
 console.log(
   `worker-check rel-01: 1 worker vs ${WORKERS} workers -> ` +
-    `${workerMismatches === 0 ? 'IDENTICAL' : `${workerMismatches} MISMATCHES`} ` +
+    `${workerMismatchIds.length === 0 ? 'IDENTICAL' : `${workerMismatchIds.length} MISMATCHES [${workerMismatchIds.join(', ')}]`} ` +
     `(${workerSummary.completed}/${workerSummary.total} completed)`,
 );
 
 store.close();
-process.exitCode = failedBatches === 0 && workerMismatches === 0 ? 0 : 1;
+process.exitCode = failedBatches === 0 && workerMismatchIds.length === 0 && workerSummary.completed === 100 ? 0 : 1;

@@ -30,12 +30,23 @@ export function estimateStat(mon: ObservedPokemon, stat: StatId, invested: boole
   return statValue(baseStats(mon.species)[stat], mon.level || LEVEL, invested ? 252 : 0, stat === 'hp');
 }
 
-function maxHp(mon: ObservedPokemon): number {
+/**
+ * Estimated maximum HP for a Pokemon from visible inputs only.
+ *
+ * Own-side request stats are exact. Opponent public conditions are
+ * percentages (`50/100`): the denominator is not a max HP, so it is ignored
+ * and the species formula (invested) is used instead.
+ */
+export function estimatedMaxHp(mon: ObservedPokemon): number {
   const known = mon.stats?.hp;
   if (known) return known;
-  const [, max] = mon.hpText.split(' ')[0]!.split('/').map(Number);
-  if (max && max > 0) return max;
   return estimateStat(mon, 'hp', true);
+}
+
+/** Estimated remaining HP: estimated max scaled by the visible HP percentage. */
+export function remainingHpEstimate(mon: ObservedPokemon): number {
+  const percent = Math.max(0, Math.min(100, mon.hpPercent));
+  return (estimatedMaxHp(mon) * percent) / 100;
 }
 
 function boostMultiplier(boost = 0): number {
@@ -55,10 +66,17 @@ export function typeMultiplier(moveType: string, defenderTypes: string[]): numbe
   return Math.pow(2, Dex.getEffectiveness(moveType, defenderTypes));
 }
 
-function stabMultiplier(attackerTypes: string[], moveType: string, teraType?: string): number {
-  const originally = attackerTypes.includes(moveType);
-  if (teraType && teraType === moveType) return originally ? 1.5 : 2;
-  return originally ? 1.5 : 1;
+/**
+ * STAB multiplier with Terastallization, per pinned Showdown mechanics:
+ * matching both original and Tera type is 2x; a move matching either the
+ * original types (retained after Terastallizing) or the Tera type is 1.5x.
+ */
+function stabMultiplier(originalTypes: readonly string[], moveType: string, effectiveTeraType?: string): number {
+  const originalStab = originalTypes.includes(moveType);
+  const teraStab = effectiveTeraType !== undefined && effectiveTeraType === moveType;
+  if (originalStab && teraStab) return 2;
+  if (originalStab || teraStab) return 1.5;
+  return 1;
 }
 
 export interface DamageEstimate {
@@ -113,8 +131,9 @@ export function estimateProfileDamage(params: {
   const effectiveness = typeMultiplier(profile.type, typesOf(params.defender));
   if (effectiveness === 0) return { ...ZERO, typeMultiplier: 0 };
 
-  const teraType = params.tera ? params.attacker.teraType : undefined;
-  const stab = stabMultiplier(typesOf(params.attacker), profile.type, teraType);
+  const effectiveTeraType = params.tera || params.attacker.terastallized ? params.attacker.teraType : undefined;
+  const originalTypes = Dex.species.get(params.attacker.species).types;
+  const stab = stabMultiplier(originalTypes, profile.type, effectiveTeraType);
 
   let weather = 1;
   if (['RainDance', 'PrimordialSea'].includes(params.field.weather)) {
@@ -130,7 +149,7 @@ export function estimateProfileDamage(params: {
     : (profile.multihit ?? 1);
   const raw = base * stab * effectiveness * weather * hits * (profile.accuracy / 100);
 
-  const hp = maxHp(params.defender);
+  const hp = estimatedMaxHp(params.defender);
   const maxPercent = (raw / hp) * 100;
   const minPercent = maxPercent * 0.85;
   const remaining = params.defender.hpPercent;

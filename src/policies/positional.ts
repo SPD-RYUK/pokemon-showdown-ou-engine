@@ -5,7 +5,7 @@ import { chooseBest, evaluateActions, POSITIONAL_WEIGHTS, type EvaluatorWeights 
 /** Weighted positional heuristic: offense, speed, hazards, status, setup and switch risk. */
 export class PositionalPolicy implements Policy {
   readonly id = 'positional-heuristic';
-  readonly version = '1.0.0';
+  readonly version = '1.1.0';
 
   constructor(
     private readonly rng: Prng,
@@ -19,7 +19,7 @@ export class PositionalPolicy implements Policy {
 
 export const positionalHeuristic: PolicyFactory = {
   id: 'positional-heuristic',
-  version: '1.0.0',
+  version: '1.1.0',
   create(seed: number): Policy {
     return new PositionalPolicy(new Prng(seed));
   },

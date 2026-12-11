@@ -25,6 +25,8 @@ export interface ScheduledPlayer {
 export interface ScheduledBattle {
   id: string;
   index: number;
+  /** Frozen schedule identity of this matchup, shared across experiment arms. */
+  matchupId?: string;
   /** Showdown simulator seed. */
   seed: [number, number, number, number];
   p1: ScheduledPlayer;
@@ -34,6 +36,8 @@ export interface ScheduledBattle {
 export interface BatchManifest {
   schemaVersion: 1;
   batchId: string;
+  /** Experiment schedule identity; defaults to batchId for unpaired batches. */
+  experimentId?: string;
   format: string;
   baseSeed: number;
   battleCount: number;
@@ -92,6 +96,7 @@ export function buildManifest(options: BuildManifestOptions): BatchManifest {
     return {
       id: `${options.batchId}-${String(index).padStart(4, '0')}`,
       index,
+      matchupId: `s${index}`,
       seed: deriveBattleSeed(options.baseSeed, options.batchId, index, 'sim'),
       p1: {
         name: first.name,
@@ -135,6 +140,8 @@ export function hashManifest(manifest: BatchManifest): string {
 
 export interface BuildPairedManifestOptions {
   batchId: string;
+  /** Schedule identity shared across experiment arms; defaults to batchId. */
+  experimentId?: string;
   pairs: number;
   baseSeed: number;
   workers: number;
@@ -148,10 +155,16 @@ export interface BuildPairedManifestOptions {
  * Paired schedule for benchmarks: each pair plays the same simulator seed
  * twice with sides swapped, and each policy gets the same policy seed on
  * either side so the pair isolates side/team effects.
+ *
+ * Seeds are derived from the experiment schedule identity, not the storage
+ * batch id, so two arms of one experiment (different batch ids) replay the
+ * exact frozen schedule. Policy seeds are role-based: the pilot role seed
+ * does not depend on which pilot policy occupies the role.
  */
 export function buildPairedManifest(options: BuildPairedManifestOptions): BatchManifest {
   const format = options.format ?? 'gen9ou';
   const createdAt = options.createdAt ?? new Date().toISOString();
+  const scheduleId = options.experimentId ?? options.batchId;
   const teams: Record<string, TeamRef> = {
     [options.p1.team.id]: options.p1.team,
     [options.p2.team.id]: options.p2.team,
@@ -159,11 +172,17 @@ export function buildPairedManifest(options: BuildPairedManifestOptions): BatchM
 
   const battles: ScheduledBattle[] = [];
   for (let pair = 0; pair < options.pairs; pair++) {
-    const seed = deriveBattleSeed(options.baseSeed, options.batchId, pair, 'pair');
-    const policySeed = (side: SideOptions) =>
-      deriveSeed(options.baseSeed, options.batchId, pair, 'policy', side.policyId, side.team.id);
-    const p1Seed = policySeed(options.p1);
-    const p2Seed = policySeed(options.p2);
+    const seed = deriveBattleSeed(options.baseSeed, scheduleId, pair, 'pair');
+    const pilotSeed = deriveSeed(options.baseSeed, scheduleId, pair, 'policy', 'pilot');
+    const opponentSeed = deriveSeed(
+      options.baseSeed,
+      scheduleId,
+      pair,
+      'policy',
+      'opponent',
+      options.p2.policyId,
+      options.p2.team.id,
+    );
 
     for (const swap of [false, true]) {
       const first = swap ? options.p2 : options.p1;
@@ -172,20 +191,21 @@ export function buildPairedManifest(options: BuildPairedManifestOptions): BatchM
       battles.push({
         id: `${options.batchId}-${String(index).padStart(4, '0')}`,
         index,
+        matchupId: `m${pair}-o${swap ? 1 : 0}`,
         seed,
         p1: {
           name: first.name,
           teamId: first.team.id,
           policyId: first.policyId,
           policyVersion: first.policyVersion,
-          policySeed: swap ? p2Seed : p1Seed,
+          policySeed: swap ? opponentSeed : pilotSeed,
         },
         p2: {
           name: second.name,
           teamId: second.team.id,
           policyId: second.policyId,
           policyVersion: second.policyVersion,
-          policySeed: swap ? p1Seed : p2Seed,
+          policySeed: swap ? pilotSeed : opponentSeed,
         },
       });
     }
@@ -194,6 +214,7 @@ export function buildPairedManifest(options: BuildPairedManifestOptions): BatchM
   return {
     schemaVersion: 1,
     batchId: options.batchId,
+    experimentId: scheduleId,
     format,
     baseSeed: options.baseSeed,
     battleCount: battles.length,

@@ -101,4 +101,49 @@ describe('buildPairedManifest', () => {
     expect(manifest.battles[0]!.p1.policySeed).toBe(manifest.battles[1]!.p2.policySeed);
     expect(manifest.battles[0]!.p2.policySeed).toBe(manifest.battles[1]!.p1.policySeed);
   });
+
+  it('separates schedule identity from storage ids: two named arms share one frozen schedule', () => {
+    const base = { ...options(), pairs: 2 };
+    const armA = buildPairedManifest({ ...base, batchId: 'arm-a', experimentId: 'exp-1' });
+    const armB = buildPairedManifest({ ...base, batchId: 'arm-b', experimentId: 'exp-1' });
+
+    // Storage ids differ...
+    expect(armA.battles[0]!.id).not.toBe(armB.battles[0]!.id);
+    // ...but schedule identity is identical.
+    expect(armA.experimentId).toBe('exp-1');
+    expect(armB.experimentId).toBe('exp-1');
+    for (let i = 0; i < armA.battles.length; i++) {
+      expect(armB.battles[i]!.seed).toEqual(armA.battles[i]!.seed);
+      expect(armB.battles[i]!.matchupId).toBe(armA.battles[i]!.matchupId);
+      expect(armB.battles[i]!.p1.policySeed).toBe(armA.battles[i]!.p1.policySeed);
+      expect(armB.battles[i]!.p2.policySeed).toBe(armA.battles[i]!.p2.policySeed);
+      expect(armB.battles[i]!.p1.teamId).toBe(armA.battles[i]!.p1.teamId);
+    }
+  });
+
+  it('changes seeds when the experiment identity changes, even for the same storage id', () => {
+    const base = { ...options(), pairs: 2 };
+    const a = buildPairedManifest({ ...base, batchId: 'arm', experimentId: 'exp-1' });
+    const b = buildPairedManifest({ ...base, batchId: 'arm', experimentId: 'exp-2' });
+
+    expect(a.battles[0]!.id).toBe(b.battles[0]!.id);
+    expect(a.battles[0]!.seed).not.toEqual(b.battles[0]!.seed);
+  });
+
+  it('keeps the pilot policy seed stable when only the pilot policy changes (role-based seeds)', () => {
+    const base = { ...options(), pairs: 1 };
+    const incumbent = buildPairedManifest({ ...base, batchId: 'inc', experimentId: 'exp-1' });
+    const challenger = buildPairedManifest({
+      ...base,
+      batchId: 'chal',
+      experimentId: 'exp-1',
+      p1: { name: 'Challenger', team: base.p1!.team, policyId: 'search-oneturn', policyVersion: '1.1.0' },
+    });
+
+    // Pilot role seed (p1 in battle 0, p2 in battle 1) is identical across arms.
+    expect(challenger.battles[0]!.p1.policySeed).toBe(incumbent.battles[0]!.p1.policySeed);
+    expect(challenger.battles[1]!.p2.policySeed).toBe(incumbent.battles[1]!.p2.policySeed);
+    // Opponent role seeds are also frozen across arms.
+    expect(challenger.battles[0]!.p2.policySeed).toBe(incumbent.battles[0]!.p2.policySeed);
+  });
 });

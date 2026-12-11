@@ -9,6 +9,9 @@ measured in reproducible local battles first, then competitive ladder results.
 The binding spec is `GEN9_OU_ENGINE_PLAN.md` at the repo root. This file is the
 local operating contract; the plan owns behavior and acceptance criteria.
 
+`ENGINE_REPAIR_PLAN.md` maps supervisor findings to repair tasks, regression
+checks, and the evidence required for the next review.
+
 ## Ownership
 
 - `src/engine/` owns the simulator adapter: team validation, battle streaming,
@@ -19,8 +22,9 @@ local operating contract; the plan owns behavior and acceptance criteria.
 - `src/schedule/` owns stable battle IDs, seeded schedules, and worker
   orchestration.
 - `src/storage/` owns the single SQLite results writer and replay records.
-- `src/report/` owns benchmark and reliability reports, replay verification, and
-  the paired-interval promotion statistics.
+- `src/report/` owns benchmark and reliability reports, replay verification
+  (recorded-choice playback, policy rerun, raw-log turn agreement), cross-arm
+  matchup matching, and the paired-interval promotion statistics.
 - `src/data/` owns replay-archive ingestion (provenance, dedupe, coverage) and
   hidden-set inference from what a replay reveals.
 - `src/team/` owns evolutionary team search: single-choice mutations,
@@ -30,7 +34,8 @@ local operating contract; the plan owns behavior and acceptance criteria.
 - `src/cli.ts` is the user-facing entry point (`validate`, `simulate`,
   `resume`, `replay`, `report`, `benchmark`).
 - `scripts/` holds milestone drivers: `reliability.ts`, `team-search.ts`,
-  `pilot-compare.ts`, `live-match.ts`.
+  `pilot-compare.ts`, `live-match.ts`, plus read-only audit tools
+  `audit-turns.ts` and `audit-pairing.ts`.
 - `data/teams/` holds committed curated teams; `data/runs/` holds ignored run
   artifacts.
 - `tests/` holds the acceptance evidence: hidden-information isolation, forced
@@ -89,6 +94,10 @@ local operating contract; the plan owns behavior and acceptance criteria.
   paired intervals and promotion decisions.
 - `npm run live-match` — live adapter check against a local Showdown server
   (see the script header for server setup).
+- `npx tsx scripts/audit-turns.ts <db> <batch> <out.json>` — regenerated
+  stored-turn counts from public logs (source DB opened read-only).
+- `npx tsx scripts/audit-pairing.ts <db> <candidate-batch> <incumbent-batch> <incumbent-policy> [candidate-policy]`
+  — recompute one experiment cell's matchup/seed/side audit from stored rows.
 - Reliability evidence lives in run manifests under `data/runs/` (ignored) and
   is summarized in the handoff report.
 

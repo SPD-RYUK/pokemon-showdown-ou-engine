@@ -9,59 +9,107 @@ export interface SubmittedChoice {
   turn: number;
 }
 
+interface Decision {
+  request: ChoiceRequest;
+  rqid: number | null;
+  rejectedIds: Set<string>;
+  submitted: SubmittedChoice | null;
+}
+
 /**
  * Bookkeeping for one player's choices in a battle.
  *
- * A choice is accepted only once the simulator moves on without an error.
- * When the simulator rejects a choice, the offending action is dropped from
- * the retry so a stale request can never loop forever.
+ * Lifecycle per decision: `begin` opens a decision, `submit` records the one
+ * choice sent for it, the next request (or end of battle) `acceptPending`
+ * closes it into the accepted transcript. A simulator error `reject`s the
+ * submitted choice: it is recorded as rejected, excluded only from the retry
+ * of that same decision (`begin(..., { retry: true })`), and can be offered
+ * again by later decisions. Requests without an rqid follow the same
+ * lifecycle; scoping never depends on the request id.
  */
 export class ChoiceSession {
   readonly accepted: AcceptedChoice[] = [];
   readonly rejected: RejectedChoice[] = [];
-  private pending: SubmittedChoice | null = null;
-  private rqid = Number.NaN;
-  private readonly rejectedIds = new Set<string>();
+  private decision: Decision | null = null;
 
-  /** Legal actions still eligible for this request (rejected ones removed). */
-  begin(request: ChoiceRequest): LegalAction[] {
-    const rqid = request.rqid ?? -1;
-    if (rqid !== this.rqid) {
-      this.rqid = rqid;
-      this.rejectedIds.clear();
+  /**
+   * Open a decision (default) or list the actions still legal on a retry of
+   * the current decision. Opening a decision discards any previous
+   * decision's rejections.
+   */
+  begin(request: ChoiceRequest, options: { retry?: boolean } = {}): LegalAction[] {
+    const legal = enumerateActions(request);
+    if (request.wait) return legal;
+
+    if (options.retry) {
+      if (!this.decision) throw new Error('begin(retry) requires an open decision');
+      return legal.filter(action => !this.decision!.rejectedIds.has(action.id));
     }
-    return enumerateActions(request).filter(action => !this.rejectedIds.has(action.id));
+
+    this.decision = {
+      request,
+      rqid: request.rqid ?? null,
+      rejectedIds: new Set(),
+      submitted: null,
+    };
+    return legal;
   }
 
+  /** Actions still legal for the open decision, excluding its rejected ones. */
+  legalActions(): LegalAction[] {
+    if (!this.decision) throw new Error('legalActions() requires an open decision');
+    return enumerateActions(this.decision.request).filter(
+      action => !this.decision!.rejectedIds.has(action.id),
+    );
+  }
+
+  /** Record the single choice submitted for the open decision. */
   submit(choice: SubmittedChoice): void {
-    this.pending = choice;
+    if (!this.decision) throw new Error('submit() requires an open decision (call begin first)');
+    if (this.decision.submitted) {
+      throw new Error(
+        `Decision already has a submitted choice (${this.decision.submitted.action.id}); ` +
+          'a correction must reject or accept it before submitting again',
+      );
+    }
+    const legal = this.legalActions();
+    if (!legal.some(action => action.id === choice.action.id)) {
+      throw new Error(`Submitted action ${choice.action.id} is not legal for the open decision`);
+    }
+    this.decision.submitted = choice;
   }
 
+  /** Close the open decision, recording its submitted choice as accepted. */
   acceptPending(): void {
-    if (!this.pending) return;
+    if (!this.decision?.submitted) return;
+    const submitted = this.decision.submitted;
     this.accepted.push({
-      rqid: this.pending.rqid,
-      requestType: this.pending.requestType,
-      turn: this.pending.turn,
-      actionId: this.pending.action.id,
-      choice: this.pending.action.choice,
+      rqid: submitted.rqid,
+      requestType: submitted.requestType,
+      turn: submitted.turn,
+      actionId: submitted.action.id,
+      choice: submitted.action.choice,
     });
-    this.pending = null;
+    this.decision = null;
   }
 
-  /** Record a simulator error and return the request to retry, if any. */
+  /**
+   * Record a simulator error against the submitted choice and return it so
+   * the caller can retry the same decision without that action. The rejected
+   * choice never enters the accepted transcript.
+   */
   reject(error: string): SubmittedChoice | null {
-    if (!this.pending) return null;
-    const pending = this.pending;
+    if (!this.decision?.submitted) return null;
+    const submitted = this.decision.submitted;
     this.rejected.push({
-      rqid: pending.rqid,
-      turn: pending.turn,
-      actionId: pending.action.id,
-      choice: pending.action.choice,
+      rqid: submitted.rqid,
+      turn: submitted.turn,
+      actionId: submitted.action.id,
+      choice: submitted.action.choice,
       error,
     });
-    this.rejectedIds.add(pending.action.id);
-    this.pending = null;
-    return pending;
+    this.decision.rejectedIds.add(submitted.action.id);
+    this.decision.submitted = null;
+    return submitted;
   }
 }

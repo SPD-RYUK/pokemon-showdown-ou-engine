@@ -111,7 +111,11 @@ export class PlayerView {
 
   private onSwitch(player: PlayerId, ident: string, details: string, condition: string): void {
     for (const mon of this.tracked.values()) {
-      if (mon.ident.startsWith(`${player}:`)) mon.active = false;
+      if (mon.ident.startsWith(`${player}:`)) {
+        // Stat stages reset when a Pokemon leaves the active slot.
+        if (mon.active) mon.boosts = {};
+        mon.active = false;
+      }
     }
     const parsed = parseDetails(details);
     const mon = this.get(player, speciesOf(ident));
@@ -194,6 +198,7 @@ export class PlayerView {
         mon.hpPercent = 0;
         mon.hpText = '0 fnt';
         mon.active = false;
+        mon.boosts = {};
         return;
       }
       case '-status': {

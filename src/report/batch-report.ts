@@ -1,5 +1,7 @@
-import type { BatchSummary, ResultsStore } from '../storage/sqlite.js';
-import type { ReplayReport } from './replay.js';
+import { finalTurnFromLog } from '../engine/battle.js';
+import type { ResultsStore } from '../storage/sqlite.js';
+import type { BatchSummary } from '../storage/sqlite.js';
+import type { ReplayReport, TurnMismatch } from './replay.js';
 
 export interface PolicyRecord {
   battles: number;
@@ -26,6 +28,30 @@ export interface BatchReport {
 function policyRecord(records: Record<string, PolicyRecord>, policyId: string): PolicyRecord {
   records[policyId] ??= { battles: 0, wins: 0, losses: 0, ties: 0, winRate: 0 };
   return records[policyId];
+}
+
+export interface StoredTurnAudit {
+  batchId: string;
+  checked: number;
+  matched: number;
+  mismatches: TurnMismatch[];
+}
+
+/**
+ * Independently re-read each completed battle's final `|turn|` marker from its
+ * public log and compare it with the stored turn count. This never writes to
+ * the store, so legacy batches can be corrected into new output files.
+ */
+export function auditStoredTurns(store: ResultsStore, batchId: string): StoredTurnAudit {
+  const mismatches: TurnMismatch[] = [];
+  const rows = store.completedBattles(batchId);
+  for (const row of rows) {
+    const logTurns = finalTurnFromLog(row.result!.log);
+    if (logTurns !== row.result!.turns) {
+      mismatches.push({ battleId: row.id, storedTurns: row.result!.turns, logTurns });
+    }
+  }
+  return { batchId, checked: rows.length, matched: rows.length - mismatches.length, mismatches };
 }
 
 /** Aggregate one batch: outcomes, per-policy records, turns, and failures. */

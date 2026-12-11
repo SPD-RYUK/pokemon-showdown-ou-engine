@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS battles (
   id TEXT PRIMARY KEY,
   batch_id TEXT NOT NULL REFERENCES runs(batch_id),
   index_no INTEGER NOT NULL,
+  matchup_id TEXT,
   status TEXT NOT NULL CHECK (status IN ('scheduled', 'running', 'completed', 'failed')),
   seed_json TEXT NOT NULL,
   p1_json TEXT NOT NULL,
@@ -46,6 +47,8 @@ export interface BattleRow {
   id: string;
   batchId: string;
   index: number;
+  /** Frozen schedule identity (`m<pair>-o<orientation>` for paired schedules). */
+  matchupId: string;
   status: BattleStatus;
   seed: [number, number, number, number];
   p1: ScheduledPlayer;
@@ -71,6 +74,7 @@ interface BattleDbRow {
   id: string;
   batch_id: string;
   index_no: number;
+  matchup_id: string | null;
   status: BattleStatus;
   seed_json: string;
   p1_json: string;
@@ -91,6 +95,11 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** Paired-schedule matchup identity derived from schedule position. */
+export function derivedMatchupId(index: number): string {
+  return `m${Math.floor(index / 2)}-o${index % 2}`;
+}
+
 /**
  * SQLite results store. One instance per process is the single writer;
  * workers hand finished battles to it instead of opening their own handles.
@@ -103,6 +112,11 @@ export class ResultsStore {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    // Migrate databases created before matchup ids were persisted.
+    const columns = this.db.prepare('PRAGMA table_info(battles)').all() as unknown as Array<{ name: string }>;
+    if (!columns.some(column => column.name === 'matchup_id')) {
+      this.db.exec('ALTER TABLE battles ADD COLUMN matchup_id TEXT');
+    }
   }
 
   close(): void {
@@ -137,7 +151,7 @@ export class ResultsStore {
   /** Insert one row per scheduled battle; idempotent so resume is safe. */
   ensureBattles(manifest: BatchManifest): void {
     const insert = this.db.prepare(
-      'INSERT OR IGNORE INTO battles (id, batch_id, index_no, status, seed_json, p1_json, p2_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR IGNORE INTO battles (id, batch_id, index_no, matchup_id, status, seed_json, p1_json, p2_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     );
     this.db.exec('BEGIN');
     try {
@@ -146,6 +160,7 @@ export class ResultsStore {
           battle.id,
           manifest.batchId,
           battle.index,
+          battle.matchupId ?? derivedMatchupId(battle.index),
           'scheduled',
           JSON.stringify(battle.seed),
           JSON.stringify(battle.p1),
@@ -182,6 +197,14 @@ export class ResultsStore {
   completedBattles(batchId: string): BattleRow[] {
     const rows = this.db
       .prepare("SELECT * FROM battles WHERE batch_id = ? AND status = 'completed' ORDER BY index_no")
+      .all(batchId) as unknown as BattleDbRow[];
+    return rows.map(row => this.toBattleRow(row));
+  }
+
+  /** Every battle row in a batch, regardless of status, in schedule order. */
+  allBattles(batchId: string): BattleRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM battles WHERE batch_id = ? ORDER BY index_no')
       .all(batchId) as unknown as BattleDbRow[];
     return rows.map(row => this.toBattleRow(row));
   }
@@ -239,6 +262,7 @@ export class ResultsStore {
       id: row.id,
       batchId: row.batch_id,
       index: row.index_no,
+      matchupId: row.matchup_id ?? derivedMatchupId(row.index_no),
       status: row.status,
       seed: JSON.parse(row.seed_json) as [number, number, number, number],
       p1: JSON.parse(row.p1_json) as ScheduledPlayer,
@@ -269,5 +293,5 @@ export class ResultsStore {
 
 /** Rebuild a scheduled battle from a stored row (used by the runner and replay). */
 export function toScheduledBattle(row: BattleRow): ScheduledBattle {
-  return { id: row.id, index: row.index, seed: row.seed, p1: row.p1, p2: row.p2 };
+  return { id: row.id, index: row.index, matchupId: row.matchupId, seed: row.seed, p1: row.p1, p2: row.p2 };
 }

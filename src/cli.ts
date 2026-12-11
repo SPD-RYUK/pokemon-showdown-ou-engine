@@ -23,7 +23,7 @@ const USAGE = `pokeshow-ai CLI
   replay   --batch <id> [--battle <id>]... [--limit <n>]
   report   --batch <id> [--replay]
   benchmark --id <id> [--pairs 20] [--seed 9000] [--pilot positional-heuristic]
-            [--opponents greedy-damage,random-legal] [--archetypes offense,balance,stall]
+            [--incumbent greedy-damage] [--opponents random-legal] [--archetypes offense,balance,stall]
             [--turn-budget-ms 5000]
 
 Common options:
@@ -265,6 +265,7 @@ async function replayCommand(args: string[]): Promise<number> {
       manifest,
       battleIds: values.battle,
       limit: values.limit ? Number(values.limit) : undefined,
+      policyRerun: true,
     });
     console.log(JSON.stringify(report, null, 2));
     writeArtifact(manifest.batchId, 'replay.json', report);
@@ -314,7 +315,15 @@ async function reportCommand(args: string[]): Promise<number> {
           rejectedChoices: report.rejectedChoices,
           waits: report.waits,
           failures: report.failures.length,
-          replay: report.replay && { checked: report.replay.checked, matched: report.replay.matched, mismatches: report.replay.mismatches.length, failures: report.replay.failures.length },
+          replay: report.replay && {
+            checked: report.replay.checked,
+            matched: report.replay.matched,
+            mismatches: report.replay.mismatches.length,
+            failures: report.replay.failures.length,
+            playback: `${report.replay.playback.matched}/${report.replay.playback.checked} issues=${report.replay.playback.issues.length}`,
+            policyRerun: `${report.replay.policyRerun.matched}/${report.replay.policyRerun.checked}`,
+            turnAgreement: `${report.replay.turnAgreement.matched}/${report.replay.turnAgreement.checked}`,
+          },
         },
         null,
         2,
@@ -335,7 +344,8 @@ async function benchmarkCommand(args: string[]): Promise<number> {
       pairs: { type: 'string', default: '20' },
       seed: { type: 'string', default: '9000' },
       pilot: { type: 'string', default: 'positional-heuristic' },
-      opponents: { type: 'string', default: 'greedy-damage,random-legal' },
+      incumbent: { type: 'string', default: 'greedy-damage' },
+      opponents: { type: 'string', default: 'random-legal' },
       archetypes: { type: 'string', default: 'offense,balance,stall' },
       'turn-budget-ms': { type: 'string', default: '5000' },
       workers: { type: 'string', default: '2' },
@@ -362,6 +372,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
   const spec = buildBenchmarkSpec({
     benchmarkId: values.id,
     pilotPolicyId: values.pilot!,
+    incumbentPolicyId: values.incumbent!,
     opponentPolicyIds: values.opponents!.split(',').filter(Boolean),
     teams,
     pairsPerPairing: Number(values.pairs),
@@ -394,7 +405,8 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     );
     console.log(
       report.promotion
-        ? `promotion: ${report.promotion.promoted ? 'PROMOTED' : 'NOT PROMOTED'} ${report.promotion.candidate} vs ${report.promotion.incumbent} (lower bound ${report.promotion.lowerBound.toFixed(3)})`
+        ? `promotion: ${report.promotion.promoted ? 'PROMOTED' : 'NOT PROMOTED'} ${report.promotion.candidate} vs ${report.promotion.incumbent} ` +
+            `(lower bound ${report.promotion.lowerBound.toFixed(3)}, complete=${report.promotion.complete}, pairs=${report.promotion.pairs})`
         : 'promotion: no opponents',
     );
     console.log(`missing coverage: ${report.missingCoverage.join('; ')}`);

@@ -38,13 +38,15 @@ export function estimateStat(mon: ObservedPokemon, stat: StatId, invested: boole
  * and the species formula (invested) is used instead.
  */
 export function estimatedMaxHp(mon: ObservedPokemon): number {
+  if (mon.maxHp !== undefined) return mon.maxHp;
   const known = mon.stats?.hp;
   if (known) return known;
   return estimateStat(mon, 'hp', true);
 }
 
-/** Estimated remaining HP: estimated max scaled by the visible HP percentage. */
+/** Estimated remaining HP: exact numerator when known, else estimated max scaled by the visible HP percentage. */
 export function remainingHpEstimate(mon: ObservedPokemon): number {
+  if (mon.hp !== undefined) return mon.hp;
   const percent = Math.max(0, Math.min(100, mon.hpPercent));
   return (estimatedMaxHp(mon) * percent) / 100;
 }

@@ -203,14 +203,18 @@ export async function runBenchmark(options: {
         store.saveManifest(manifest);
         store.ensureBattles(manifest);
         await runBatch({ store, manifest, workers: spec.workers, wrapPolicy });
-        return batchId;
+        return { batchId, manifest };
       };
 
-      const candidateBatchId = await runArm(spec.pilotPolicyId, spec.pilotVersion, 'cand');
-      const incumbentBatchId = await runArm(incumbentPolicyId, incumbentVersion, 'inc');
+      const candidateArm = await runArm(spec.pilotPolicyId, spec.pilotVersion, 'cand');
+      const incumbentArm = await runArm(incumbentPolicyId, incumbentVersion, 'inc');
+      const candidateBatchId = candidateArm.batchId;
+      const incumbentBatchId = incumbentArm.batchId;
       const candidateRows = store.allBattles(candidateBatchId);
       const incumbentRows = store.allBattles(incumbentBatchId);
       const audit = compareArms(candidateRows, incumbentRows, {
+        candidateManifest: candidateArm.manifest,
+        incumbentManifest: incumbentArm.manifest,
         pilotPolicyId: incumbentPolicyId,
         candidatePolicyId: spec.pilotPolicyId,
       });

@@ -5,7 +5,7 @@ import { chooseBest, evaluateActions, GREEDY_WEIGHTS } from './evaluate.js';
 /** Races damage: always takes the highest expected damage / KO chance line. */
 export class GreedyDamagePolicy implements Policy {
   readonly id = 'greedy-damage';
-  readonly version = '1.1.0';
+  readonly version = '1.2.0';
 
   constructor(private readonly rng: Prng) {}
 
@@ -16,7 +16,7 @@ export class GreedyDamagePolicy implements Policy {
 
 export const greedyDamage: PolicyFactory = {
   id: 'greedy-damage',
-  version: '1.1.0',
+  version: '1.2.0',
   create(seed: number): Policy {
     return new GreedyDamagePolicy(new Prng(seed));
   },

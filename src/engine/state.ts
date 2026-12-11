@@ -24,6 +24,8 @@ interface TrackedPokemon {
   revealedAbility?: string;
   teraType?: string;
   terastallized: boolean;
+  hpExact?: number;
+  maxHpExact?: number;
 }
 
 const HISTORY_LIMIT = 400;
@@ -39,14 +41,28 @@ function parseDetails(details: string): { species: string; level: number; gender
   return { species: parts[0] ?? details, level, gender };
 }
 
-function parseCondition(condition: string): { hpPercent: number; status: string; fainted: boolean; hpText: string } {
+function parseCondition(condition: string): {
+  hpPercent: number;
+  status: string;
+  fainted: boolean;
+  hpText: string;
+  currentHp?: number;
+  maxHp?: number;
+} {
   const [hpPart = '', statusPart = ''] = condition.split(' ');
   if (hpPart === '0' || condition.includes('fnt')) {
-    return { hpPercent: 0, status: statusPart, fainted: true, hpText: condition };
+    return { hpPercent: 0, status: statusPart, fainted: true, hpText: condition, currentHp: 0 };
   }
   const [current, max] = hpPart.split('/').map(Number);
   const hpPercent = max && max > 0 ? Math.max(0, Math.min(100, (current! / max) * 100)) : 100;
-  return { hpPercent, status: statusPart, fainted: hpPercent <= 0, hpText: condition };
+  const exact = Number.isFinite(current) && Number.isFinite(max) && max! > 0;
+  return {
+    hpPercent,
+    status: statusPart,
+    fainted: hpPercent <= 0,
+    hpText: condition,
+    ...(exact ? { currentHp: current, maxHp: max } : {}),
+  };
 }
 
 function sideOf(ident: string): PlayerId | null {
@@ -129,6 +145,11 @@ export class PlayerView {
     mon.status = hp.status;
     mon.fainted = hp.fainted;
     mon.active = true;
+    // Own-side switch conditions are exact cur/max; opponent ones are percentages.
+    if (player === this.player && hp.maxHp !== undefined) {
+      mon.maxHpExact = hp.maxHp;
+      mon.hpExact = hp.currentHp;
+    }
   }
 
   private updateHp(ident: string, condition: string): void {
@@ -139,6 +160,13 @@ export class PlayerView {
     mon.hpText = hp.hpText;
     mon.hpPercent = hp.hpPercent;
     if (hp.status) mon.status = hp.status;
+    // Exact cur/max only exists on this player's own stream lines.
+    if (player === this.player && hp.maxHp !== undefined) {
+      mon.maxHpExact = hp.maxHp;
+      mon.hpExact = hp.currentHp;
+    } else if (player === this.player && hp.fainted) {
+      mon.hpExact = 0; // retain any previously observed maximum
+    }
     if (hp.fainted) {
       mon.fainted = true;
       mon.active = false;
@@ -199,6 +227,7 @@ export class PlayerView {
         mon.hpText = '0 fnt';
         mon.active = false;
         mon.boosts = {};
+        if (player === this.player) mon.hpExact = 0;
         return;
       }
       case '-status': {
@@ -305,6 +334,12 @@ export class PlayerView {
     const hp = parseCondition(pokemon.condition);
     mon.hpText = hp.hpText;
     mon.hpPercent = hp.hpPercent;
+    if (hp.maxHp !== undefined) {
+      mon.maxHpExact = hp.maxHp;
+      mon.hpExact = hp.currentHp;
+    } else if (hp.fainted) {
+      mon.hpExact = 0; // `0 fnt` carries no maximum; retain the observed one
+    }
     mon.status = hp.status || mon.status;
     mon.fainted = hp.fainted;
     mon.active = pokemon.active;
@@ -336,6 +371,8 @@ export class PlayerView {
     if (mon.revealedAbility) observed.revealedAbility = mon.revealedAbility;
     // Tera type is public once the Pokemon actually Terastallizes.
     if (own || mon.terastallized) observed.teraType = mon.teraType;
+    if (own && mon.hpExact !== undefined) observed.hp = mon.hpExact;
+    if (own && mon.maxHpExact !== undefined) observed.maxHp = mon.maxHpExact;
     if (own && request) {
       observed.moves = request.moves;
       observed.item = request.item;

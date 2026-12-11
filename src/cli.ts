@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { validateTeamFile } from './engine/validate.js';
 import { policyVersion } from './policies/index.js';
@@ -51,12 +51,14 @@ function loadEnv(): void {
   }
 }
 
-function artifactDir(batchId: string): string {
-  return join('data', 'runs', batchId);
+function artifactDir(batchId: string, dbPath: string): string {
+  // Reports live beside the selected database; with the default database this
+  // is exactly the historical data/runs/<batch> layout.
+  return join(dirname(dbPath), batchId);
 }
 
-function writeArtifact(batchId: string, name: string, data: unknown): string {
-  const dir = artifactDir(batchId);
+function writeArtifact(batchId: string, name: string, data: unknown, dbPath: string): string {
+  const dir = artifactDir(batchId, dbPath);
   mkdirSync(dir, { recursive: true });
   const path = join(dir, name);
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
@@ -177,7 +179,7 @@ async function simulateCommand(args: string[]): Promise<number> {
   try {
     store.saveManifest(manifest);
     store.ensureBattles(manifest);
-    const manifestPath = writeArtifact(manifest.batchId, 'manifest.json', manifest);
+    const manifestPath = writeArtifact(manifest.batchId, 'manifest.json', manifest, values.db!);
     console.log(`batch ${manifest.batchId}: ${manifest.battleCount} battles, ${manifest.workers} workers`);
     console.log(`manifest ${manifestPath}`);
     const summary = await runBatch({
@@ -190,7 +192,7 @@ async function simulateCommand(args: string[]): Promise<number> {
     });
     printRunSummary(summary);
     const report = buildBatchReport(store, manifest.batchId);
-    const reportPath = writeArtifact(manifest.batchId, 'report.json', report);
+    const reportPath = writeArtifact(manifest.batchId, 'report.json', report, values.db!);
     console.log(`status ${JSON.stringify(report.status)}`);
     console.log(`report ${reportPath}`);
     return summary.failed === 0 ? 0 : 1;
@@ -231,7 +233,7 @@ async function resumeCommand(args: string[]): Promise<number> {
     });
     printRunSummary(summary);
     const report = buildBatchReport(store, manifest.batchId);
-    writeArtifact(manifest.batchId, 'report.json', report);
+    writeArtifact(manifest.batchId, 'report.json', report, values.db!);
     console.log(`status ${JSON.stringify(report.status)}`);
     return summary.failed === 0 ? 0 : 1;
   } finally {
@@ -268,7 +270,7 @@ async function replayCommand(args: string[]): Promise<number> {
       policyRerun: true,
     });
     console.log(JSON.stringify(report, null, 2));
-    writeArtifact(manifest.batchId, 'replay.json', report);
+    writeArtifact(manifest.batchId, 'replay.json', report, values.db!);
     return report.mismatches.length === 0 && report.failures.length === 0 ? 0 : 1;
   } finally {
     store.close();
@@ -304,7 +306,7 @@ async function reportCommand(args: string[]): Promise<number> {
         limit: values.limit ? Number(values.limit) : undefined,
       });
     }
-    const path = writeArtifact(values.batch, 'report.json', report);
+    const path = writeArtifact(values.batch, 'report.json', report, values.db!);
     console.log(
       JSON.stringify(
         {
@@ -383,7 +385,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
 
   const store = openStore(values.db!);
   try {
-    writeArtifact(spec.benchmarkId, 'benchmark-spec.json', spec);
+    writeArtifact(spec.benchmarkId, 'benchmark-spec.json', spec, values.db!);
     console.log(`benchmark ${spec.benchmarkId}: ${spec.pilotPolicyId}@${spec.pilotVersion} vs ${spec.opponentPolicyIds.join(', ')}`);
     console.log(
       `archetypes ${spec.archetypes.map(archetype => archetype.id).join(', ')}; ` +
@@ -410,7 +412,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
         : 'promotion: no opponents',
     );
     console.log(`missing coverage: ${report.missingCoverage.join('; ')}`);
-    const reportPath = writeArtifact(spec.benchmarkId, 'benchmark.json', report);
+    const reportPath = writeArtifact(spec.benchmarkId, 'benchmark.json', report, values.db!);
     console.log(`report ${reportPath} (${(report.elapsedMs / 1000).toFixed(1)}s)`);
     return report.pairings.reduce((sum, pairing) => sum + pairing.status.failed, 0) === 0 ? 0 : 1;
   } finally {

@@ -53,8 +53,8 @@ describe('runBenchmark', () => {
     expect(report.latency['greedy-damage']!.samples).toBeGreaterThan(0);
     expect(report.latency['random-legal']!.samples).toBeGreaterThan(0);
     expect(report.promotion).toMatchObject({
-      candidate: 'positional-heuristic@1.1.0',
-      incumbent: 'greedy-damage@1.1.0',
+      candidate: 'positional-heuristic@1.2.0',
+      incumbent: 'greedy-damage@1.2.0',
       complete: true,
     });
     expect(report.missingCoverage.some(item => item.includes('independent'))).toBe(true);

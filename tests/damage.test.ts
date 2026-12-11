@@ -193,9 +193,26 @@ describe('Tera STAB against pinned Showdown fixture ratios', () => {
   });
 
   it('bumped the versions of policies whose evaluator changed', () => {
-    expect(policyVersion('greedy-damage')).toBe('1.1.0');
-    expect(policyVersion('positional-heuristic')).toBe('1.1.0');
-    expect(policyVersion('search-oneturn')).toBe('1.1.0');
+    expect(policyVersion('greedy-damage')).toBe('1.2.0');
+    expect(policyVersion('positional-heuristic')).toBe('1.2.0');
+    expect(policyVersion('search-oneturn')).toBe('1.2.0');
     expect(policyVersion('random-legal')).toBe('1.0.0');
+  });
+
+  it('treats a private exact denominator of 100 as a real maximum, unlike a public percentage', () => {
+    const exact100 = mon('Corviknight', { hpPercent: 50, hpText: '50/100', hp: 50, maxHp: 100 });
+    const pub = mon('Corviknight', { hpPercent: 50, hpText: '50/100' });
+
+    expect(estimatedMaxHp(exact100)).toBe(100);
+    expect(remainingHpEstimate(exact100)).toBe(50);
+    expect(estimatedMaxHp(pub)).toBe(400);
+    expect(remainingHpEstimate(pub)).toBe(200);
+  });
+
+  it('retains exact maximum HP for a fainted own Pokemon with zero current HP', () => {
+    const fainted = mon('Corviknight', { hpPercent: 0, hpText: '0 fnt', hp: 0, maxHp: 337 });
+
+    expect(estimatedMaxHp(fainted)).toBe(337);
+    expect(remainingHpEstimate(fainted)).toBe(0);
   });
 });

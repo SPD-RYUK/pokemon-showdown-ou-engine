@@ -116,8 +116,17 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
           session.acceptPending();
           decide(JSON.parse(line.slice(9)) as ChoiceRequest);
         } else if (line.startsWith('|error|')) {
-          const retry = session.reject(line.slice(7));
-          if (retry) decide(retry.request, true);
+          const error = line.slice(7);
+          if (error.startsWith('[Unavailable choice]')) {
+            // The simulator sends an updated request next ([sim] emitChoiceError
+            // with an update). Waiting for it and answering once avoids a
+            // duplicate choice for the same decision.
+            session.reject(error, { awaitingCorrection: true });
+          } else {
+            // [Invalid choice]: no updated request follows; retry this decision now.
+            const retry = session.reject(error);
+            if (retry) decide(retry.request, true);
+          }
         } else if (line.startsWith('|win|')) {
           result.winner = nameToPlayer.get(line.slice(5)) ?? null;
         } else if (line.startsWith('|tie|') || line === '|tie') {
@@ -302,7 +311,11 @@ export async function playbackBattle(config: PlaybackConfig): Promise<PlaybackRe
             choice: lastChoice ?? undefined,
             detail: line.slice(7),
           });
-          if (lastRequest) {
+          if (line.slice(7).startsWith('[Unavailable choice]')) {
+            // An updated request follows; answer it once there instead of
+            // submitting a fallback for the stale request as well.
+            lastChoice = null;
+          } else if (lastRequest) {
             const legal = enumerateActions(lastRequest).filter(action => action.choice !== lastChoice);
             if (legal.length > 0) {
               lastChoice = legal[0]!.choice;

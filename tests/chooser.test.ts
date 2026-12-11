@@ -122,6 +122,25 @@ describe('ChoiceSession', () => {
 });
 
 describe('ChoiceSession without rqid (local stream path)', () => {
+  it('waits for the corrected request after an [Unavailable choice] error', () => {
+    const session = new ChoiceSession();
+    const req = request(5);
+    const legal = session.begin(req);
+    session.submit({ request: req, requestType: 'move', action: action(legal, 'move:1'), rqid: 5, turn: 1 });
+
+    session.reject('[Unavailable choice] Can\'t switch: trapped', { awaitingCorrection: true });
+
+    expect(session.isAwaitingCorrection()).toBe(true);
+    expect(session.accepted).toEqual([]);
+    // The corrected request opens a fresh decision and submits exactly once.
+    const corrected = session.begin(req);
+    expect(session.isAwaitingCorrection()).toBe(false);
+    session.submit({ request: req, requestType: 'move', action: action(corrected, 'move:2'), rqid: 5, turn: 1 });
+    session.acceptPending();
+    expect(session.accepted.map(choice => choice.actionId)).toEqual(['move:2']);
+    expect(session.rejected.map(choice => choice.actionId)).toEqual(['move:1']);
+  });
+
   const noRqidSwitch = (): ChoiceRequest => ({
     // Deliberately no rqid, mirroring join/feed requests that carry none.
     forceSwitch: [true],

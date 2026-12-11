@@ -34,6 +34,41 @@
 
 **Checkpoint 1 passes when** 1,000/1,000 IDs complete, stored turns agree with raw logs for every battle, all recorded-choice playbacks reproduce winner and turn count, and all 100 worker-check IDs match across worker counts. Every compared arm must have exact seed and side matches for every declared pair. Report any discrepancy by ID. A negative competitive result is a valid outcome.
 
+## Checkpoint 1 resubmission — agent assignment after review of `868fae4`
+
+**Deliverable.** Close the four findings below and return the evidence to the user for supervisor review. Stop at Checkpoint 1. The reviewed run passed 117 tests, reproduced 1,000 battles, matched all 100 worker-check IDs, and used matching seeds in its submitted final experiments. Preserve those artifacts as the comparison baseline. The outstanding failures appear in a forced simulator correction, a real private request, and deliberately damaged experiment records.
+
+### A. Reproduce and fix the duplicate choice on a corrected request
+
+- [ ] Add a real simulator integration test using seed `[11,22,33,44]`. Lead with uninvested Pressure Corviknight (Brave Bird), with Rough Skin Garchomp (Earthquake) on the bench. Oppose it with Magnet Pull Magnezone (Thunderbolt). Choose the first preview option, attempt `switch 2` on Corviknight’s first move request, then choose the first legal action. Capture both the error and corrected request from the pinned simulator.
+- [ ] On the reviewed revision, show that the transcript contains two accepted turn-one moves for Corviknight and that recorded-choice playback reports issues. Fix the stream handler in `src/engine/battle.ts` and its decision bookkeeping in `src/engine/chooser.ts`. For an unavailable choice followed by an updated request, wait for that correction, recompute legal actions, and submit once. Preserve recovery for an invalid choice that receives no updated request.
+- [ ] Verify one rejected switch, exactly one accepted replacement move on turn one, and an eligible switch on the later forced-switch decision. Feed the accepted transcript into `playbackBattle`. Require the original winner and turn count, full consumption, and zero illegal, missing or unused choices. Retain tests for waits and numbered requests.
+
+### B. Preserve exact HP from the player’s private request
+
+- [ ] Use the same Corviknight fixture to capture the observation received by the policy. Its initial private condition is `337/337`; Showdown supplies five non-HP stats. On the reviewed revision the evaluator returns 400. Add this regression before changing the estimator.
+- [ ] Read exact current and maximum HP at the private-request boundary in `src/engine/state.ts` and carry them into the own-side observation. Use those values in `src/policies/damage.ts`, including for injured Pokémon. Keep public opponent percentages on the existing estimation path. Handle a fainted condition with zero current HP and retain a previously observed maximum when available.
+- [ ] Assert exact own HP of 337 at full health and the exact numerator after damage. For an opponent at public `50/100` with estimated maximum 400, assert estimated remaining HP of 200. Include a private exact denominator of 100 so visibility determines interpretation. Bump versions of the policies whose decisions can change.
+
+### C. Audit every result against its frozen schedule
+
+- [ ] Change `compareArms` in `src/report/matching.ts` to take the pre-battle manifests for both arms. Derive expected pair count and both orientations from the frozen design. Verify the manifests agree on matchup, opponent identity, pilot side, simulator seed and both role-specific policy seeds, allowing the declared experimental variable to differ. Check each observed row against its own manifest as well as its counterpart.
+- [ ] Update the team-search and pilot-comparison drivers, benchmark report and standalone pairing auditor to pass the stored manifests. An unknown manifest, missing orientation, failed row, duplicate row or changed seed must withhold promotion and identify the affected matchup, arm and field.
+- [ ] Starting with 20 complete pairs, remove both orientations of one pair from **both** arms. Require 19 observed out of **20 expected**, an incomplete verdict and promotion withheld. Separately alter one pilot policy seed, one opponent policy seed, and the same simulator seed in both arms while preserving the manifests. All three must fail. Reordering intact rows must preserve the score, interval and audit result.
+
+### D. Give every baseline the same development schedule and reserve final opponents
+
+- [ ] In `scripts/pilot-compare.ts`, freeze separate development and final opponent manifests before running selection. Identify every opponent by policy ID and version plus team hash. A concrete local design uses random-legal on the curated offense team for development, then greedy-damage on balance and stall for finals. This holds out both the final opponent policy and its team identities from the development opponent pool. Keep the candidate-side teams and seed budgets consistent within each phase.
+- [ ] Score all three development baselines on exactly the same matchups, sample counts, side swaps and seeds. Include self-policy matchups when the baseline also pilots the opponent. Attribute outcomes by scheduled pilot role and side, which remains unambiguous even when policy IDs match. Apply the same role-based scoring to finals if the selected incumbent shares a policy with a final opponent.
+- [ ] Fail selection on incomplete development coverage. Freeze the selected incumbent and tie-break rule before final results are available. Test equal development schedules, disjoint opponent pools, shared-policy role scoring, and exact final-arm pairing. Record opponent manifests and coverage in the report. Describe these as internal held-out opponents; external competitive validation belongs to a later assignment.
+
+### Resubmission evidence
+
+1. Run each new regression against the reviewed behavior and include the observed failure and passing reproduction command. Run `npm run typecheck` and `npm test` after the fixes.
+2. Use a new run directory and database for `npm run reliability`, `npm run team-search`, `npm run pilot-compare`, and a small benchmark through the CLI. Redirect the worker-check database and generated reports there as well. Keep the evidence under `data/runs/checkpoint1/` intact.
+3. Report the four independent reliability counts: completed IDs, raw-log turn matches, recorded-choice playbacks, and deterministic policy reruns (1,000 each), plus 100 matching one-worker IDs. Report the Magnet Pull fixture separately so a batch with zero rejections cannot satisfy that check.
+4. Return the revision, commands, artifact paths, frozen schedules, observed and expected pair counts, seed-tampering results, and competitive intervals. Give the supervisor one cheap command per finding. A correctly measured negative result completes the experiment. Finish the DOX pass and hand the checkpoint back to the user.
+
 ## Remaining assignments — complete the engine
 
 ### 5. Finish the local live adapter

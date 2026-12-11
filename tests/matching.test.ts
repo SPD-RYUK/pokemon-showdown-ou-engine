@@ -1,138 +1,224 @@
 import { describe, expect, it } from 'vitest';
+import { buildPairedManifest, type BatchManifest, type TeamRef } from '../src/schedule/manifest.js';
 import { compareArms } from '../src/report/matching.js';
 import type { BattleRow } from '../src/storage/sqlite.js';
 
-const PILOT = 'positional-heuristic';
-const OPPONENT = 'greedy-damage';
+const team = (id: string): TeamRef => ({ id, text: `${id} team`, hash: `hash-${id}`, source: `${id}.txt` });
 
-function row(
-  id: string,
-  index: number,
-  pilotSide: 'p1' | 'p2',
-  winner: string,
-  seed: [number, number, number, number] = [1, 2, 3, 4],
-  overrides: Partial<BattleRow> = {},
-): BattleRow {
-  const pilot = { name: 'Pilot', teamId: 'offense', policyId: PILOT, policyVersion: '1.1.0', policySeed: pilotSide === 'p1' ? 11 : 22 };
-  const opponent = { name: 'Opponent', teamId: 'balance', policyId: OPPONENT, policyVersion: '1.1.0', policySeed: pilotSide === 'p1' ? 22 : 11 };
-  return {
-    id,
-    batchId: id.split('-')[0]!,
-    index,
-    matchupId: `m${Math.floor(index / 2)}-o${index % 2}`,
-    status: 'completed',
-    seed,
-    p1: pilotSide === 'p1' ? pilot : opponent,
-    p2: pilotSide === 'p1' ? opponent : pilot,
-    winner,
-    turns: 5,
-    result: {
-      id,
-      format: 'gen9ou',
-      seed,
-      winner: winner as never,
-      turns: 5,
-      choices: { p1: [], p2: [] },
-      rejected: { p1: [], p2: [] },
-      waits: { p1: 0, p2: 0 },
-      log: [],
-    },
-    error: null,
-    attempts: 1,
-    startedAt: null,
-    finishedAt: null,
-    ...overrides,
-  } as BattleRow;
+function manifestFor(batchId: string, pilotPolicyId: string, pairs: number, experimentId = 'exp-test'): BatchManifest {
+  return buildPairedManifest({
+    batchId,
+    experimentId,
+    pairs,
+    baseSeed: 42,
+    workers: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    p1: { name: 'Pilot', team: team('offense'), policyId: pilotPolicyId, policyVersion: '1.0.0' },
+    p2: { name: 'Opponent', team: team('balance'), policyId: 'greedy-damage', policyVersion: '1.0.0' },
+  });
 }
 
-const arm = (prefix: string, winners: string[], pilotPolicy = PILOT): BattleRow[] =>
-  winners.map((winner, index) => {
-    const pilotSide = index % 2 === 0 ? 'p1' : 'p2';
-    const r = row(`${prefix}-${index}`, index, pilotSide, winner, [1, 2, 3, 4]);
-    if (pilotPolicy !== PILOT) {
-      if (pilotSide === 'p1') r.p1 = { ...r.p1, policyId: pilotPolicy };
-      else r.p2 = { ...r.p2, policyId: pilotPolicy };
-    }
-    return r;
+/**
+ * Rows exactly as stored for a manifest. `winnerFor(battleIndex, pilotSide)`
+ * returns the winning slot ('p1' | 'p2' | 'tie').
+ */
+function rowsFor(
+  manifest: BatchManifest,
+  winnerFor: (index: number, pilotSide: 'p1' | 'p2') => 'p1' | 'p2' | 'tie',
+): BattleRow[] {
+  return manifest.battles.map(battle => {
+    const pilotSide: 'p1' | 'p2' = battle.p1.name === 'Pilot' ? 'p1' : 'p2';
+    const winner = winnerFor(battle.index, pilotSide);
+    return {
+      id: battle.id,
+      batchId: manifest.batchId,
+      index: battle.index,
+      matchupId: battle.matchupId!,
+      status: 'completed',
+      seed: battle.seed,
+      p1: battle.p1,
+      p2: battle.p2,
+      winner,
+      turns: 5,
+      result: {
+        id: battle.id,
+        format: manifest.format,
+        seed: battle.seed,
+        winner,
+        turns: 5,
+        choices: { p1: [], p2: [] },
+        rejected: { p1: [], p2: [] },
+        waits: { p1: 0, p2: 0 },
+        log: [],
+      },
+      error: null,
+      attempts: 1,
+      startedAt: null,
+      finishedAt: null,
+    } as BattleRow;
+  });
+}
+
+const compare = (candidateRows: BattleRow[], incumbentRows: BattleRow[], candidateManifest: BatchManifest, incumbentManifest: BatchManifest) =>
+  compareArms(candidateRows, incumbentRows, {
+    candidateManifest,
+    incumbentManifest,
+    pilotPolicyId: 'positional-heuristic',
+    candidatePolicyId: 'search-oneturn',
   });
 
-describe('compareArms', () => {
-  it('computes one candidate-minus-incumbent score difference per side-swapped pair', () => {
-    const incumbent = arm('inc', ['p1', 'p1']); // pilot wins orientation 0, loses orientation 1 => pair score 0.5
-    const candidate = arm('chal', ['p1', 'p2'], 'search-oneturn'); // wins both => 1.0
+describe('compareArms against frozen manifests', () => {
+  it('computes one candidate-minus-incumbent difference per side-swapped pair', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 1);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 1);
+    const incumbent = rowsFor(incumbentManifest, (_i, pilotSide) => (pilotSide === 'p1' ? 'p1' : 'p1')); // wins o0, loses o1 → 0.5
+    const candidate = rowsFor(candidateManifest, (_i, pilotSide) => pilotSide); // wins both → 1.0
 
-    const comparison = compareArms(candidate, incumbent, { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' });
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
 
     expect(comparison.complete).toBe(true);
     expect(comparison.pairs).toEqual([{ pairIndex: 0, candidateScore: 1, incumbentScore: 0.5, diff: 0.5 }]);
     expect(comparison.diffs).toEqual([0.5]);
-    expect(comparison.problems).toMatchObject({ missing: [], duplicate: [], failed: [], seedMismatches: [] });
+    expect(comparison.counts).toMatchObject({ expectedPairs: 1, completePairs: 1, matchedBattles: 4 });
   });
 
-  it('is invariant to row order (shuffled rows give identical results)', () => {
-    const incumbent = [...arm('inc', ['p1', 'p1', 'p2', 'p2']), ...arm('x', [])];
-    const candidate = arm('chal', ['p1', 'p2', 'p1', 'p2'], 'search-oneturn');
-    // Second pair uses a different seed.
-    candidate[2] = { ...candidate[2]!, seed: [9, 9, 9, 9] };
-    candidate[3] = { ...candidate[3]!, seed: [9, 9, 9, 9] };
-    incumbent[2] = { ...incumbent[2]!, seed: [9, 9, 9, 9] };
-    incumbent[3] = { ...incumbent[3]!, seed: [9, 9, 9, 9] };
+  it('is invariant to row order', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 3);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 3);
+    const incumbent = rowsFor(incumbentManifest, (i, pilotSide) => (i % 3 === 0 ? pilotSide : 'tie'));
+    const candidate = rowsFor(candidateManifest, (i, pilotSide) => (i % 2 === 0 ? pilotSide : pilotSide === 'p1' ? 'p2' : 'p1'));
 
-    const ordered = compareArms(candidate, incumbent, { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' });
-    const shuffled = compareArms(
-      [...candidate].reverse(),
-      [...incumbent].reverse(),
-      { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' },
-    );
+    const ordered = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+    const shuffled = compare([...candidate].reverse(), [...incumbent].reverse(), candidateManifest, incumbentManifest);
 
     expect(shuffled).toEqual(ordered);
+    expect(ordered.complete).toBe(true);
   });
 
-  it('withholds completeness and reports counts when a row is removed', () => {
-    const incumbent = arm('inc', ['p1', 'p1', 'p2', 'p2']);
-    const candidate = arm('chal', ['p1', 'p2', 'p1', 'p2'], 'search-oneturn');
-    candidate[2] = { ...candidate[2]!, seed: [9, 9, 9, 9] };
-    candidate[3] = { ...candidate[3]!, seed: [9, 9, 9, 9] };
-    incumbent[2] = { ...incumbent[2]!, seed: [9, 9, 9, 9] };
-    incumbent[3] = { ...incumbent[3]!, seed: [9, 9, 9, 9] };
+  it('withholds completeness when both orientations of one pair are removed from both arms (19 of 20)', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 20);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 20);
+    const incumbent = rowsFor(incumbentManifest, (_i, pilotSide) => pilotSide).filter(row => Math.floor(row.index / 2) !== 7);
+    const candidate = rowsFor(candidateManifest, (_i, pilotSide) => pilotSide).filter(row => Math.floor(row.index / 2) !== 7);
 
-    const incomplete = compareArms(candidate.slice(0, 3), incumbent, {
-      pilotPolicyId: PILOT,
-      candidatePolicyId: 'search-oneturn',
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+
+    expect(comparison.complete).toBe(false);
+    expect(comparison.counts).toMatchObject({ expectedPairs: 20, completePairs: 19, candidateBattles: 38, incumbentBattles: 38 });
+    expect(comparison.problems.missing).toContain('candidate missing m7-o0');
+    expect(comparison.problems.missing).toContain('incumbent missing m7-o1');
+  });
+
+  it('fails when one pilot policy seed is altered in both arms (manifests preserved)', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 2);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 2);
+    const tamper = (rows: BattleRow[]) =>
+      rows.map(row =>
+        row.index === 0 ? { ...row, p1: { ...row.p1, policySeed: row.p1.policySeed + 1 } } : row,
+      );
+    const candidate = tamper(rowsFor(candidateManifest, (_i, s) => s));
+    const incumbent = tamper(rowsFor(incumbentManifest, (_i, s) => s));
+
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+
+    expect(comparison.complete).toBe(false);
+    expect(comparison.problems.manifestMismatches.some(problem => problem.includes('m0-o0') && problem.includes('policySeed'))).toBe(true);
+  });
+
+  it('fails when one opponent policy seed is altered in both arms (manifests preserved)', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 2);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 2);
+    const tamper = (rows: BattleRow[]) =>
+      rows.map(row =>
+        row.index === 1 ? { ...row, p1: { ...row.p1, policySeed: row.p1.policySeed + 1 } } : row,
+      );
+    // Index 1 is the swapped battle: p1 is the opponent seat.
+    const candidate = tamper(rowsFor(candidateManifest, (_i, s) => s));
+    const incumbent = tamper(rowsFor(incumbentManifest, (_i, s) => s));
+
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+
+    expect(comparison.complete).toBe(false);
+    expect(comparison.problems.manifestMismatches.some(problem => problem.includes('m0-o1') && problem.includes('policySeed'))).toBe(true);
+  });
+
+  it('fails when the same simulator seed is altered in both arms (manifests preserved)', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 2);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 2);
+    const tamper = (rows: BattleRow[]) =>
+      rows.map(row => (row.index === 2 ? { ...row, seed: [9, 9, 9, 9] as BattleRow['seed'] } : row));
+    const candidate = tamper(rowsFor(candidateManifest, (_i, s) => s));
+    const incumbent = tamper(rowsFor(incumbentManifest, (_i, s) => s));
+
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+
+    expect(comparison.complete).toBe(false);
+    expect(comparison.problems.manifestMismatches.some(problem => problem.includes('m1-o0') && problem.includes('seed'))).toBe(true);
+  });
+
+  it('fails when the manifests themselves disagree on a seed', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 1);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 1, 'exp-other');
+    const candidate = rowsFor(candidateManifest, (_i, s) => s);
+    const incumbent = rowsFor(incumbentManifest, (_i, s) => s);
+
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
+
+    expect(comparison.complete).toBe(false);
+    expect(comparison.problems.manifestMismatches.length).toBeGreaterThan(0);
+  });
+
+  it('detects duplicate rows and failed rows', () => {
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 1);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 1);
+    const candidate = rowsFor(candidateManifest, (_i, s) => s);
+    const duplicate = compare([...candidate, candidate[0]!], rowsFor(incumbentManifest, (_i, s) => s), candidateManifest, incumbentManifest);
+    expect(duplicate.complete).toBe(false);
+    expect(duplicate.problems.duplicate.length).toBeGreaterThan(0);
+
+    const failedRows = rowsFor(candidateManifest, (_i, s) => s).map((row, i) =>
+      i === 0 ? { ...row, status: 'failed' as const, result: undefined } : row,
+    );
+    const failed = compare(failedRows, rowsFor(incumbentManifest, (_i, s) => s), candidateManifest, incumbentManifest);
+    expect(failed.complete).toBe(false);
+    expect(failed.problems.failed.length).toBeGreaterThan(0);
+  });
+
+  it('scores by scheduled pilot role even when both seats share a policy', () => {
+    const shared = (batchId: string) =>
+      buildPairedManifest({
+        batchId,
+        experimentId: 'exp-shared',
+        pairs: 1,
+        baseSeed: 42,
+        workers: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        p1: { name: 'Pilot', team: team('offense'), policyId: 'random-legal', policyVersion: '1.0.0' },
+        p2: { name: 'Opponent', team: team('balance'), policyId: 'random-legal', policyVersion: '1.0.0' },
+      });
+    const incumbentManifest = shared('inc');
+    const candidateManifest = shared('chal');
+    const incumbent = rowsFor(incumbentManifest, () => 'p1'); // pilot wins o0, loses o1 → 0.5
+    const candidate = rowsFor(candidateManifest, (_i, pilotSide) => pilotSide); // pilot wins both → 1.0
+
+    const comparison = compareArms(candidate, incumbent, {
+      candidateManifest,
+      incumbentManifest,
+      pilotPolicyId: 'random-legal',
+      candidatePolicyId: 'random-legal',
     });
 
-    expect(incomplete.complete).toBe(false);
-    expect(incomplete.problems.missing.length).toBeGreaterThan(0);
-    expect(incomplete.counts).toMatchObject({ candidateBattles: 3, incumbentBattles: 4, matchedBattles: 6 });
-    expect(incomplete.pairs.map(pair => pair.pairIndex)).toEqual([0]);
-  });
-
-  it('detects duplicate rows within one arm', () => {
-    const incumbent = arm('inc', ['p1', 'p1']);
-    const candidate = [...arm('chal', ['p1', 'p2'], 'search-oneturn'), arm('chal', ['p1'], 'search-oneturn')[0]!];
-
-    const comparison = compareArms(candidate, incumbent, { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' });
-
-    expect(comparison.complete).toBe(false);
-    expect(comparison.problems.duplicate.length).toBeGreaterThan(0);
-  });
-
-  it('detects seed mismatches for the same scheduled matchup', () => {
-    const incumbent = arm('inc', ['p1', 'p1']);
-    const candidate = arm('chal', ['p1', 'p2'], 'search-oneturn');
-    candidate[0] = { ...candidate[0]!, seed: [7, 7, 7, 7] };
-
-    const comparison = compareArms(candidate, incumbent, { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' });
-
-    expect(comparison.complete).toBe(false);
-    expect(comparison.problems.seedMismatches.length).toBeGreaterThan(0);
+    expect(comparison.complete).toBe(true);
+    expect(comparison.pairs).toEqual([{ pairIndex: 0, candidateScore: 1, incumbentScore: 0.5, diff: 0.5 }]);
   });
 
   it('counts ties as half a win in pair scores', () => {
-    const incumbent = arm('inc', ['tie', 'tie']);
-    const candidate = arm('chal', ['p1', 'p2'], 'search-oneturn');
+    const incumbentManifest = manifestFor('inc', 'positional-heuristic', 1);
+    const candidateManifest = manifestFor('chal', 'search-oneturn', 1);
+    const incumbent = rowsFor(incumbentManifest, () => 'tie');
+    const candidate = rowsFor(candidateManifest, (_i, s) => s);
 
-    const comparison = compareArms(candidate, incumbent, { pilotPolicyId: PILOT, candidatePolicyId: 'search-oneturn' });
+    const comparison = compare(candidate, incumbent, candidateManifest, incumbentManifest);
 
     expect(comparison.pairs[0]).toMatchObject({ candidateScore: 1, incumbentScore: 0.5, diff: 0.5 });
   });

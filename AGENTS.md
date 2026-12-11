@@ -75,7 +75,10 @@ checks, and the evidence required for the next review.
 - Report failures separately from losses. Every scheduled battle ID must be
   accounted for.
 - Keep experiments isolated: team-search, pilot-training, and final evaluation
-  data stay separate; freeze a challenger before evaluating it.
+  data stay separate; freeze a challenger before evaluating it. Cross-arm
+  comparisons audit every observed row against both arms' frozen manifests
+  (matchup, opponent, pilot side, simulator seed and role policy seeds);
+  incomplete coverage withholds promotion.
 - Promotion decisions use paired seeds, ties as half a win, and the lower bound
   of a paired 95% confidence interval above zero.
 - Record durable behavior preferences in this file or the parent

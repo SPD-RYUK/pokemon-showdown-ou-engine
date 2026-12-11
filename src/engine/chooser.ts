@@ -14,6 +14,8 @@ interface Decision {
   rqid: number | null;
   rejectedIds: Set<string>;
   submitted: SubmittedChoice | null;
+  /** True after an [Unavailable choice] error: a corrected request is coming. */
+  awaitingCorrection: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export class ChoiceSession {
 
     if (options.retry) {
       if (!this.decision) throw new Error('begin(retry) requires an open decision');
+      this.decision.awaitingCorrection = false;
       return legal.filter(action => !this.decision!.rejectedIds.has(action.id));
     }
 
@@ -51,8 +54,14 @@ export class ChoiceSession {
       rqid: request.rqid ?? null,
       rejectedIds: new Set(),
       submitted: null,
+      awaitingCorrection: false,
     };
     return legal;
+  }
+
+  /** Whether an [Unavailable choice] error is waiting for its corrected request. */
+  isAwaitingCorrection(): boolean {
+    return !!this.decision?.awaitingCorrection && !this.decision.submitted;
   }
 
   /** Actions still legal for the open decision, excluding its rejected ones. */
@@ -97,8 +106,11 @@ export class ChoiceSession {
    * Record a simulator error against the submitted choice and return it so
    * the caller can retry the same decision without that action. The rejected
    * choice never enters the accepted transcript.
+   *
+   * With `awaitingCorrection`, no retry is submitted yet: the simulator sends
+   * an updated request (e.g. `trapped: true`) that must be answered once.
    */
-  reject(error: string): SubmittedChoice | null {
+  reject(error: string, options: { awaitingCorrection?: boolean } = {}): SubmittedChoice | null {
     if (!this.decision?.submitted) return null;
     const submitted = this.decision.submitted;
     this.rejected.push({
@@ -110,6 +122,7 @@ export class ChoiceSession {
     });
     this.decision.rejectedIds.add(submitted.action.id);
     this.decision.submitted = null;
+    this.decision.awaitingCorrection = options.awaitingCorrection ?? false;
     return submitted;
   }
 }

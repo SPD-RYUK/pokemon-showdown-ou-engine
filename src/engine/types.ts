@@ -88,6 +88,10 @@ export interface ObservedPokemon {
   /** Only populated for the observing player's own team. */
   teraType?: string;
   terastallized: boolean;
+  /** Exact current HP from the private request (own side only). */
+  hp?: number;
+  /** Exact maximum HP from the private request (own side only). */
+  maxHp?: number;
   moves?: string[];
   item?: string;
   ability?: string;

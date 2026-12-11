@@ -15,7 +15,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { policyVersion } from '../src/policies/index.js';
 import { compareArms, pilotScore } from '../src/report/matching.js';
 import { pairedInterval, type Interval } from '../src/report/stats.js';
-import { buildPairedManifest, loadTeamRef, type TeamRef } from '../src/schedule/manifest.js';
+import { buildPairedManifest, loadTeamRef, type BatchManifest, type TeamRef } from '../src/schedule/manifest.js';
 import { runBatch } from '../src/schedule/runner.js';
 import { ResultsStore, type BattleRow } from '../src/storage/sqlite.js';
 import { defaultPools, evolveTeams, screenTeam, type TeamCandidate } from '../src/team/evolution.js';
@@ -77,7 +77,7 @@ async function evaluateVs(
   team: TeamRef,
   opponent: TeamRef,
   options: { batchId: string; experimentId: string; pairs: number; baseSeed: number },
-): Promise<BattleRow[]> {
+): Promise<{ rows: BattleRow[]; manifest: BatchManifest }> {
   const manifest = buildPairedManifest({
     batchId: options.batchId,
     experimentId: options.experimentId,
@@ -91,7 +91,7 @@ async function evaluateVs(
   store.saveManifest(manifest);
   store.ensureBattles(manifest);
   await runBatch({ store, manifest, workers: 2 });
-  return store.allBattles(options.batchId);
+  return { rows: store.allBattles(options.batchId), manifest };
 }
 
 // --- Development: freeze the strongest curated team before any final schedule ---
@@ -101,7 +101,7 @@ for (const team of curated) {
   let battles = 0;
   let complete = true;
   for (const opponentTeam of devOpponentTeams) {
-    const rows = await evaluateVs(team, opponentTeam, {
+    const { rows } = await evaluateVs(team, opponentTeam, {
       batchId: `ts-dev-${team.id}__vs__${opponentTeam.id}`,
       experimentId: `ts-dev-${team.id}-vs-${opponentTeam.id}`,
       pairs: DEV_PAIRS,
@@ -130,7 +130,7 @@ const result = await evolveTeams({
   initial: curated.map(team => team.text),
   pools,
   evaluate: async (candidate, generation) => {
-    const rows = await evaluateVs(asRef(candidate), searchOpponent, {
+    const { rows } = await evaluateVs(asRef(candidate), searchOpponent, {
       batchId: `ts-g${generation}-${candidate.id}`,
       experimentId: `ts-g${generation}`,
       pairs: PAIRS_PER_EVALUATION,
@@ -171,19 +171,23 @@ writeFileSync(
 );
 
 // --- Final: champion vs frozen incumbent on one fresh paired schedule ---
-const championRows = await evaluateVs(asRef(champion), finalOpponent, {
+const championArm = await evaluateVs(asRef(champion), finalOpponent, {
   batchId: `ts-final-${champion.id}`,
   experimentId: 'ts-final',
   pairs: FINAL_PAIRS,
   baseSeed: FINAL_SEED,
 });
-const incumbentRows = await evaluateVs(incumbentTeam, finalOpponent, {
+const incumbentArm = await evaluateVs(incumbentTeam, finalOpponent, {
   batchId: `ts-final-${incumbentTeam.id}`,
   experimentId: 'ts-final',
   pairs: FINAL_PAIRS,
   baseSeed: FINAL_SEED,
 });
-const comparison = compareArms(championRows, incumbentRows, { pilotPolicyId: PILOT });
+const comparison = compareArms(championArm.rows, incumbentArm.rows, {
+  candidateManifest: championArm.manifest,
+  incumbentManifest: incumbentArm.manifest,
+  pilotPolicyId: PILOT,
+});
 const interval = unbounded(comparison.diffs);
 const candidateMean = mean(comparison.pairs.map(pair => pair.candidateScore));
 const incumbentMean = mean(comparison.pairs.map(pair => pair.incumbentScore));

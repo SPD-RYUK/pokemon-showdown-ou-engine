@@ -86,7 +86,9 @@ checks, and the evidence required for the next review.
   incomplete coverage withholds promotion. Pilot telemetry is pilot-seat
   only, tied to SQLite battle attempts; official latency/fallback aggregates
   use each battle's completed attempt, HTTP dispatches are journaled before
-  sending (intent without outcome = unknown, usage-audit only), and a resume
+  sending (intent without outcome = unknown, usage-audit only); per-arm
+  dispatch totals count unique journal IDs classified official/abandoned by
+  the SQLite completed attempt, and a resume
   must match the frozen run config (deadline, models, policies) or it is
   refused.
 - Promotion decisions use paired seeds, ties as half a win, and the lower bound

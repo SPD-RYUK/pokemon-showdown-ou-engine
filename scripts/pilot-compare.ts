@@ -19,7 +19,7 @@
  * (POKESHOW_DB_PATH selects the database; OPENROUTER_API_KEY comes from .env)
  */
 import { dirname, join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runBattle } from '../src/engine/battle.js';
 import { validateTeamText } from '../src/engine/validate.js';
@@ -37,14 +37,12 @@ import {
   buildDecisionState,
   type DecidedResult,
 } from '../src/policies/pplx.js';
-import { compareArms, pilotSideFromManifestBattle } from '../src/report/matching.js';
+import { compareArms } from '../src/report/matching.js';
+import { buildPilotReport } from '../src/report/pilot-report.js';
 import {
   TelemetryRecorder,
-  auditPilotTelemetry,
   loadDispatchJournal,
   loadOrCreateRunConfig,
-  officialRecords,
-  summarizeLatency,
   wrapPilotTelemetry,
   type PilotRunConfig,
 } from '../src/report/telemetry.js';
@@ -70,7 +68,7 @@ try {
 }
 
 const { values: cliValues } = parseArgs({
-  options: { 'deadline-ms': { type: 'string', default: '5000' }, 'fake-provider': { type: 'boolean', default: false } },
+  options: { 'deadline-ms': { type: 'string', default: '5000' }, 'fake-provider': { type: 'boolean', default: false }, 'report-only': { type: 'boolean', default: false }, out: { type: 'string' } },
 });
 const DEADLINE_MS = Number(cliValues['deadline-ms']);
 const FAKE_PROVIDER = cliValues['fake-provider'] === true;
@@ -102,6 +100,54 @@ const teams: Record<string, TeamRef> = {
 // Frozen before selection runs (identities recorded in the report).
 const DEV_OPPONENT: OpponentDescriptor = devOpponentDescriptor(teams.offense!);
 const FINAL_OPPONENTS: OpponentDescriptor[] = finalOpponentDescriptors(teams);
+
+if (cliValues['report-only'] === true) {
+  const skeletonPath = join(dirname(DB_PATH), 'pilot-compare.json');
+  const skeleton = JSON.parse(readFileSync(skeletonPath, 'utf8')) as {
+    development: unknown;
+    final: {
+      deadlineMs: number;
+      arms: Array<{ label: string; policyId: string; model: string | null }>;
+      cells: Array<{ archetype: string; opponent: { policyId: string; policyVersion: string; teamId: string; teamHash: string }; armLabel: string; candidateBatchId: string; incumbentBatchId: string }>;
+      disagreements?: unknown;
+      [key: string]: unknown;
+    };
+  };
+  const built = buildPilotReport({
+    store,
+    arms: skeleton.final.arms,
+    cells: skeleton.final.cells,
+    latencyPath: LATENCY_PATH,
+    journalPath: JOURNAL_PATH,
+    deadlineMs: skeleton.final.deadlineMs,
+  });
+  for (const arm of built.arms) {
+    console.log(
+      `${arm.label}: complete=${arm.complete} score=${arm.matchScore.toFixed(3)} telemetryAudit=${JSON.stringify(arm.telemetryAudit)} ` +
+        `dispatches=${arm.dispatchJournal.dispatches} official=${arm.dispatchJournal.official} abandoned=${arm.dispatchJournal.abandoned} ` +
+        `confirmedResponses=${arm.dispatchJournal.confirmedResponses} recordedErrors=${arm.dispatchJournal.recordedErrors} unknown=${arm.dispatchJournal.unknown}`,
+    );
+  }
+  console.log(`overall complete: ${built.complete}`);
+  const outPath = cliValues.out ?? join(dirname(DB_PATH), 'pilot-compare-regenerated.json');
+  writeFileSync(
+    outPath,
+    `${JSON.stringify({
+      development: skeleton.development,
+      final: {
+        ...skeleton.final,
+        arms: built.arms,
+        cells: built.cells,
+        complete: built.complete,
+        disagreements: skeleton.final.disagreements,
+      },
+    }, null, 2)}\n`,
+  );
+  console.log(`report ${outPath}`);
+  store.close();
+  process.exit(built.complete ? 0 : 1);
+}
+
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
 const unbounded = (diffs: number[]): Interval =>
@@ -322,106 +368,25 @@ for (const archetype of ARCHETYPES) {
   }
 }
 
-const armSummaries = ARMS.map(arm => {
-  const recorder = recorders[arm.label]!;
-  const armCells = cells.filter(cell => cell.armLabel === arm.label);
-  const batchIds =
-    arm.label === 'heuristic'
-      ? [...new Set(cells.map(cell => cell.incumbentBatchId))]
-      : armCells.map(cell => cell.candidateBatchId);
-  const completedAttempts = new Map<string, number>();
-  for (const batchId of batchIds) {
-    const batchManifest = store.getManifest(batchId)!;
-    for (const row of store.allBattles(batchId)) {
-      if (row.status !== 'completed') continue;
-      const battle = batchManifest.battles[row.index]!;
-      const seat = pilotSideFromManifestBattle(battle, arm.policyId) ?? (battle.p1.name === 'Pilot' ? 'p1' : 'p2');
-      completedAttempts.set(`${row.id}|${seat}`, row.attempts);
-    }
-  }
-  const official = officialRecords(recorder.records, completedAttempts);
-  const expectedDecisions = [...completedAttempts.entries()].map(([key, attempt]) => {
-    const [battleId, seat] = key.split('|') as [string, 'p1' | 'p2'];
-    const row = batchIds.flatMap(id => store.allBattles(id)).find(candidate => candidate.id === battleId)!;
-    return {
-      battleId,
-      seat,
-      attempt,
-      expectedDecisions: row.result!.choices[seat].length + row.result!.rejected[seat].length,
-    };
-  });
-  const telemetryAudit = auditPilotTelemetry(recorder.records, expectedDecisions);
-  const latency = summarizeLatency(official);
-  const deadlineFallbacks = official.filter(record => record.source === 'fallback' && record.timedOut).length;
-  const apiFallbacks = official.filter(record => record.source === 'fallback' && !record.timedOut).length;
-  const totalFallbacks = official.filter(record => record.source === 'fallback').length;
-  const base = {
-    label: arm.label,
-    policyId: arm.policyId,
-    policyVersion: policyVersion(arm.policyId),
-    model: arm.model,
-    latency,
-    deadlineMs: DEADLINE_MS,
-    deadlineMisses: official.filter(record => record.timedOut).length,
-    fallbacks: { deadline: deadlineFallbacks, api: apiFallbacks, total: totalFallbacks },
-    fallbackRate: official.length === 0 ? 0 : totalFallbacks / official.length,
-    apiCallsOfficial: official.reduce((sum, record) => sum + record.httpAttempts, 0),
-    apiCallsTotal: recorder.records.reduce((sum, record) => sum + record.httpAttempts, 0),
-    cacheHitsOfficial: official.filter(record => record.source === 'cache').length,
-    cacheHitsTotal: recorder.records.filter(record => record.source === 'cache').length,
-    officialDecisions: official.length,
-    recordedDecisions: recorder.records.length,
-    telemetryAudit,
-  };
-  if (arm.label === 'heuristic') {
-    const incumbentMean = mean(cells.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean));
-    return { ...base, matchScore: incumbentMean, incumbentScore: incumbentMean, diff: null as Interval | null, promoted: false, complete: allComplete };
-  }
-  return {
-    ...base,
-    matchScore: mean(armCells.map(cell => cell.candidateMean)),
-    incumbentScore: mean(armCells.map(cell => cell.incumbentMean)),
-    diff: unbounded([]) as Interval | null, // recomputed exactly from stored rows below
-    promoted: false,
-    complete: armCells.every(cell => cell.complete),
-  };
+const built = buildPilotReport({
+  store,
+  arms: ARMS,
+  cells: cells.map(cell => ({
+    archetype: cell.archetype,
+    opponent: cell.opponent,
+    armLabel: cell.armLabel,
+    candidateBatchId: cell.candidateBatchId,
+    incumbentBatchId: cell.incumbentBatchId,
+  })),
+  latencyPath: LATENCY_PATH,
+  journalPath: JOURNAL_PATH,
+  deadlineMs: DEADLINE_MS,
 });
+const armSummaries = built.arms;
+const dispatchAudit = loadDispatchJournal(JOURNAL_PATH);
+if (!built.complete) allComplete = false;
 
 store.close();
-
-// --- Exact pooled intervals recomputed from stored rows + manifests ---
-{
-  const reopened = new ResultsStore(DB_PATH);
-  for (const summary of armSummaries) {
-    if (summary.label === 'heuristic') continue;
-    const armCells = cells.filter(cell => cell.armLabel === summary.label);
-    const diffs: number[] = [];
-    let complete = true;
-    for (const cell of armCells) {
-      const comparison = compareArms(reopened.allBattles(cell.candidateBatchId), reopened.allBattles(cell.incumbentBatchId), {
-        candidateManifest: reopened.getManifest(cell.candidateBatchId)!,
-        incumbentManifest: reopened.getManifest(cell.incumbentBatchId)!,
-        pilotPolicyId: frozenIncumbent,
-        candidatePolicyId: summary.policyId,
-      });
-      diffs.push(...comparison.diffs);
-      if (!comparison.complete) complete = false;
-    }
-    summary.diff = unbounded(diffs);
-    summary.complete = complete;
-    summary.promoted = complete && summary.diff.lower > 0;
-  }
-  reopened.close();
-}
-
-for (const summary of armSummaries) {
-  if (summary.telemetryAudit.missing.length + summary.telemetryAudit.duplicate.length + summary.telemetryAudit.outOfOrder.length > 0) {
-    summary.complete = false;
-  }
-}
-const dispatchAudit = loadDispatchJournal(JOURNAL_PATH);
-const overallComplete = armSummaries.filter(arm => arm.label !== 'heuristic').every(arm => arm.complete);
-if (!overallComplete) allComplete = false;
 
 // --- Disagreement probe: standard vs Flash on identical positions ---
 interface Disagreement {
@@ -534,8 +499,8 @@ const report = {
     baseSeed: FINAL_SEED,
     deadlineMs: DEADLINE_MS,
     arms: armSummaries,
-    cells,
-    complete: allComplete,
+    cells: built.cells,
+    complete: built.complete,
     latencyRecords: LATENCY_PATH,
     telemetryNote: 'per-decision telemetry (battle/SQLite attempt/seat/role/index/policy/model/source/HTTP attempts) is persisted in pilot-latency.jsonl; official aggregates use only each battle\'s completed attempt; HTTP dispatches are journaled before sending in dispatch-journal.jsonl (intent without outcome = unknown, retained in usage totals only)',
     dispatchJournal: {

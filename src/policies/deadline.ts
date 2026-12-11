@@ -1,5 +1,7 @@
 import type { LegalAction, Observation, Policy } from '../engine/types.js';
 
+export type DecisionSource = 'live' | 'cache' | 'forced' | 'heuristic' | 'fallback';
+
 export interface DeadlineStats {
   decisions: number;
   misses: number;
@@ -8,23 +10,54 @@ export interface DeadlineStats {
 }
 
 export interface DeadlineRecord {
+  /** Entry-to-submission latency, including fallback time. */
   latencyMs: number;
   timedOut: boolean;
   fallbackUsed: boolean;
+  source: DecisionSource;
+  /** HTTP attempts made by the wrapped policy during this decision. */
+  httpAttempts: number;
+  actionId: string;
 }
 
 export type DeadlinePolicy = Policy & { readonly deadlineMs: number; readonly stats: DeadlineStats };
 
 const TIMEOUT = Symbol('deadline-timeout');
 
+interface SourceHintedPolicy {
+  lastSource?: unknown;
+  lastFromCache?: unknown;
+  stats?: { calls?: unknown };
+}
+
+function httpAttemptsOf(policy: Policy): number {
+  const hinted = policy as SourceHintedPolicy & { apiCalls?: unknown };
+  if (typeof hinted.apiCalls === 'number') return hinted.apiCalls;
+  const calls = hinted.stats?.calls;
+  return typeof calls === 'number' ? calls : 0;
+}
+
+function classifySource(policy: Policy, legalActions: LegalAction[], fallbackUsed: boolean): DecisionSource {
+  if (fallbackUsed) return 'fallback';
+  if (legalActions.length <= 1) return 'forced';
+  const hinted = policy as SourceHintedPolicy;
+  if (hinted.lastSource === 'fallback') return 'fallback';
+  if (hinted.lastSource === 'only-legal') return 'forced';
+  if (hinted.lastSource === 'pplx') return hinted.lastFromCache ? 'cache' : 'live';
+  return 'heuristic';
+}
+
 /**
- * Enforce one shared per-decision deadline around any policy.
+ * Enforce one shared per-decision deadline, measured from entry to submission.
  *
- * Async policies are raced against the deadline: a late result is discarded
- * and the local fallback is submitted instead. Synchronous policies cannot
- * be preempted, so their elapsed time is measured and the fallback replaces
- * an over-deadline result. Every decision records latency, misses and
- * fallback use for reporting.
+ * The budget starts before the policy is invoked. Async policies are raced
+ * against it and receive an AbortSignal so cancellable work (e.g. PPLX HTTP
+ * retries) stops instead of starting another attempt; results that arrive
+ * after the deadline — including synchronous work that blocked the event loop
+ * before returning — are discarded and the fallback is submitted exactly
+ * once. Synchronous policies cannot be preempted, so their elapsed time is
+ * checked before accepting the result and the blocked time is honestly
+ * recorded in the submission latency.
  */
 export function withDeadline(
   policy: Policy,
@@ -39,12 +72,14 @@ export function withDeadline(
   const choose = async (observation: Observation, legalActions: LegalAction[]): Promise<LegalAction> => {
     stats.decisions++;
     const started = performance.now();
+    const controller = new AbortController();
     let timedOut = false;
     let failed = false;
     let result: LegalAction | null = null;
+    const callsBefore = httpAttemptsOf(policy);
 
     try {
-      const maybe = policy.choose(observation, legalActions);
+      const maybe = policy.choose(observation, legalActions, { signal: controller.signal });
       if (maybe instanceof Promise) {
         let timer: NodeJS.Timeout | undefined;
         const timeout = new Promise<never>((_, reject) => {
@@ -59,6 +94,9 @@ export function withDeadline(
         } finally {
           if (timer) clearTimeout(timer);
         }
+        // Synchronous work inside an async policy can finish before any
+        // timer fires yet still blow the budget; check elapsed honestly.
+        if (!timedOut && performance.now() - started > options.deadlineMs) timedOut = true;
       } else {
         result = maybe;
         if (performance.now() - started > options.deadlineMs) timedOut = true;
@@ -67,10 +105,11 @@ export function withDeadline(
       failed = true;
     }
 
-    const latencyMs = performance.now() - started;
+    if (timedOut || failed) controller.abort();
+
     let fallbackUsed = false;
     let action: LegalAction;
-    const legalResult = result ? legalActions.find(candidate => candidate.id === result.id) : undefined;
+    const legalResult = result && !timedOut && !failed ? legalActions.find(candidate => candidate.id === result.id) : undefined;
     if (timedOut || failed || !legalResult) {
       if (timedOut) stats.misses++;
       stats.fallbacks++;
@@ -81,8 +120,16 @@ export function withDeadline(
       action = legalResult;
     }
 
+    const latencyMs = performance.now() - started;
     stats.latencies.push(latencyMs);
-    options.onDecision?.({ latencyMs, timedOut, fallbackUsed });
+    options.onDecision?.({
+      latencyMs,
+      timedOut,
+      fallbackUsed,
+      source: classifySource(policy, legalActions, fallbackUsed),
+      httpAttempts: Math.max(0, httpAttemptsOf(policy) - callsBefore),
+      actionId: action.id,
+    });
     return action;
   };
 

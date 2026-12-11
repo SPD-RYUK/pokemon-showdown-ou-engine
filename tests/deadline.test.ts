@@ -75,6 +75,33 @@ describe('withDeadline', () => {
     expect(action.id).toBeDefined();
   });
 
+  it('rejects an async policy whose synchronous work alone blows the deadline (blocked event loop)', async () => {
+    const records: Array<{ latencyMs: number; timedOut: boolean; fallbackUsed: boolean }> = [];
+    const blocked: Policy = {
+      id: 'blocked', version: '1',
+      async choose() {
+        const start = performance.now();
+        while (performance.now() - start < 30) {
+          // Synchronous work before the first await blocks the event loop,
+          // so no timer can fire during it.
+        }
+        return legal[1]!;
+      },
+    };
+    const wrapped = withDeadline(blocked, {
+      deadlineMs: 5,
+      fallback: fallback(),
+      onDecision: record => records.push(record),
+    });
+
+    await wrapped.choose(observation(), legal);
+
+    expect(wrapped.stats).toMatchObject({ decisions: 1, misses: 1, fallbacks: 1 });
+    expect(records).toHaveLength(1);
+    expect(records[0]!.timedOut).toBe(true);
+    expect(records[0]!.latencyMs).toBeGreaterThanOrEqual(30); // honest submission latency incl. blocked time
+  });
+
   it('validates the fallback result against the legal actions', async () => {
     const badFallback: Policy = {
       id: 'bad', version: '1',

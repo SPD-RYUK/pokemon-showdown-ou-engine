@@ -19,14 +19,14 @@
  * (POKESHOW_DB_PATH selects the database; OPENROUTER_API_KEY comes from .env)
  */
 import { dirname, join } from 'node:path';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runBattle } from '../src/engine/battle.js';
 import { validateTeamText } from '../src/engine/validate.js';
 import { Prng } from '../src/engine/prng.js';
 import type { LegalAction, Policy } from '../src/engine/types.js';
 import { policyVersion } from '../src/policies/index.js';
-import { withDeadline } from '../src/policies/deadline.js';
+import { fakeDecisionTransport } from '../src/policies/fake-provider.js';
 import { positionalHeuristic } from '../src/policies/positional.js';
 import { chooseBest, evaluateActions, POSITIONAL_WEIGHTS } from '../src/policies/evaluate.js';
 import {
@@ -37,7 +37,15 @@ import {
   buildDecisionState,
   type DecidedResult,
 } from '../src/policies/pplx.js';
-import { compareArms } from '../src/report/matching.js';
+import { compareArms, pilotSideFromManifestBattle } from '../src/report/matching.js';
+import {
+  TelemetryRecorder,
+  loadOrCreateRunConfig,
+  officialRecords,
+  summarizeLatency,
+  wrapPilotTelemetry,
+  type PilotRunConfig,
+} from '../src/report/telemetry.js';
 import {
   BASELINES,
   DEV_TIE_BREAK_RULE,
@@ -60,9 +68,10 @@ try {
 }
 
 const { values: cliValues } = parseArgs({
-  options: { 'deadline-ms': { type: 'string', default: '5000' } },
+  options: { 'deadline-ms': { type: 'string', default: '5000' }, 'fake-provider': { type: 'boolean', default: false } },
 });
 const DEADLINE_MS = Number(cliValues['deadline-ms']);
+const FAKE_PROVIDER = cliValues['fake-provider'] === true;
 if (!Number.isFinite(DEADLINE_MS) || DEADLINE_MS <= 0) {
   console.error('--deadline-ms must be a positive number');
   process.exit(2);
@@ -95,50 +104,6 @@ const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 const unbounded = (diffs: number[]): Interval =>
   diffs.length > 0 ? pairedInterval(diffs) : { n: 0, mean: 0, lower: -Infinity, upper: Infinity };
 
-function latencySummary(latencies: number[]) {
-  const sorted = [...latencies].sort((a, b) => a - b);
-  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
-  const median = sorted.length === 0 ? 0 : sorted[Math.floor(sorted.length / 2)]!;
-  return {
-    decisions: sorted.length,
-    medianMs: Math.round(median * 100) / 100,
-    p95Ms: Math.round(at(0.95) * 100) / 100,
-    maxMs: Math.round((sorted[sorted.length - 1] ?? 0) * 100) / 100,
-  };
-}
-
-interface ArmCollector {
-  latencies: number[];
-  decisions: number;
-  deadlineMisses: number;
-  deadlineFallbacks: number;
-  /** Fallbacks from deadline wrapper OR the policy's own internal fallback (persisted per decision). */
-  persistedFallbacks: number;
-  pplxPolicies: PplxPolicy[];
-}
-
-/** Load previously persisted per-decision records so a resumed run keeps complete latency/fallback stats. */
-const newCollector = (label: string): ArmCollector => {
-  const collector: ArmCollector = { latencies: [], decisions: 0, deadlineMisses: 0, deadlineFallbacks: 0, persistedFallbacks: 0, pplxPolicies: [] };
-  if (existsSync(LATENCY_PATH)) {
-    for (const line of readFileSync(LATENCY_PATH, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        const record = JSON.parse(line) as { arm: string; latencyMs: number; timedOut: boolean; deadlineFallbackUsed: boolean; fallbackUsed: boolean };
-        if (record.arm !== label) continue;
-        collector.decisions++;
-        collector.latencies.push(record.latencyMs);
-        if (record.timedOut) collector.deadlineMisses++;
-        if (record.deadlineFallbackUsed) collector.deadlineFallbacks++;
-        if (record.fallbackUsed) collector.persistedFallbacks++;
-      } catch {
-        // skip malformed line
-      }
-    }
-  }
-  return collector;
-};
-
 async function runArm(options: {
   batchId: string;
   experimentId: string;
@@ -147,8 +112,9 @@ async function runArm(options: {
   pilotPolicyId: string;
   pilotTeam: TeamRef;
   opponent: OpponentDescriptor;
-  collector?: ArmCollector;
-  collectorLabel?: string;
+  recorder?: TelemetryRecorder;
+  armLabel?: string;
+  model?: string | null;
 }): Promise<{ batchId: string; manifest: BatchManifest }> {
   const manifest = buildPairedManifest({
     batchId: options.batchId,
@@ -176,32 +142,34 @@ async function runArm(options: {
     // enforced budget, this is only a whole-battle safety bound.
     battleTimeoutMs: 900_000,
     retryFailed: true,
-    wrapPolicy: options.collector
-      ? (policy: Policy) => {
-          const collector = options.collector!;
-          if (policy instanceof PplxPolicy) collector.pplxPolicies.push(policy);
-          return withDeadline(policy, {
+    wrapPolicy: options.recorder
+      ? (policy: Policy, player: 'p1' | 'p2', battle) => {
+          let effective = policy;
+          if (FAKE_PROVIDER && policy instanceof PplxPolicy) {
+            effective = new PplxPolicy({
+              id: policy.id,
+              version: policy.version,
+              rng: new Prng(777),
+              client: new PplxDeciderClient({
+                apiKey: API_KEY,
+                model: policy.model,
+                transport: fakeDecisionTransport({
+                  delayMs: policy.model === PPLX_MODEL ? 8 : 1,
+                  failFirstAttemptForState: true,
+                }),
+                maxAttempts: 2,
+              }),
+            });
+          }
+          return wrapPilotTelemetry({
+            policy: effective,
+            player,
+            battle,
             deadlineMs: DEADLINE_MS,
             fallback: positionalHeuristic.create(987654321),
-            onDecision: record => {
-              const internalFallback = policy instanceof PplxPolicy && policy.lastSource === 'fallback';
-              const fallbackUsed = record.fallbackUsed || internalFallback;
-              collector.decisions++;
-              collector.latencies.push(record.latencyMs);
-              if (record.timedOut) collector.deadlineMisses++;
-              if (record.fallbackUsed) collector.deadlineFallbacks++;
-              if (fallbackUsed) collector.persistedFallbacks++;
-              appendFileSync(
-                LATENCY_PATH,
-                `${JSON.stringify({
-                  arm: options.collectorLabel ?? 'unknown',
-                  latencyMs: record.latencyMs,
-                  timedOut: record.timedOut,
-                  deadlineFallbackUsed: record.fallbackUsed,
-                  fallbackUsed,
-                })}\n`,
-              );
-            },
+            recorder: options.recorder!,
+            armLabel: options.armLabel!,
+            model: options.model ?? null,
           });
         }
       : undefined,
@@ -267,7 +235,23 @@ const ARMS: ArmDef[] = [
   { label: 'standard', policyId: 'pplx-decider', model: PPLX_MODEL },
   { label: 'flash', policyId: 'pplx-decider-flash', model: PPLX_FLASH_MODEL },
 ];
-const collectors: Record<string, ArmCollector> = Object.fromEntries(ARMS.map(arm => [arm.label, newCollector(arm.label)]));
+const recorders: Record<string, TelemetryRecorder> = Object.fromEntries(
+  ARMS.map(arm => [arm.label, new TelemetryRecorder(LATENCY_PATH, arm.label)]),
+);
+const runConfig: PilotRunConfig = {
+  schemaVersion: 1,
+  deadlineMs: DEADLINE_MS,
+  fakeProvider: FAKE_PROVIDER,
+  arms: ARMS.map(arm => ({ label: arm.label, policyId: arm.policyId, policyVersion: policyVersion(arm.policyId), model: arm.model })),
+  createdAt: CREATED_AT,
+};
+try {
+  loadOrCreateRunConfig(join(dirname(DB_PATH), 'pilot-run-config.json'), runConfig);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  store.close();
+  process.exit(2);
+}
 
 interface CellResult {
   archetype: string;
@@ -301,8 +285,9 @@ for (const archetype of ARCHETYPES) {
           pilotPolicyId: arm.policyId,
           pilotTeam: teams[archetype]!,
           opponent,
-          collector: collectors[arm.label],
-          collectorLabel: arm.label,
+          recorder: recorders[arm.label],
+          armLabel: arm.label,
+          model: arm.model,
         }),
       );
     }
@@ -334,49 +319,55 @@ for (const archetype of ARCHETYPES) {
 }
 
 const armSummaries = ARMS.map(arm => {
-  const collector = collectors[arm.label]!;
-  const internalFallbacks = Math.max(0, collector.persistedFallbacks - collector.deadlineFallbacks);
-  const apiCalls = collector.pplxPolicies.reduce((sum, policy) => sum + policy.stats.calls, 0);
-  const cacheHits = collector.pplxPolicies.reduce((sum, policy) => sum + policy.stats.cacheHits, 0);
-  const totalFallbacks = collector.persistedFallbacks;
+  const recorder = recorders[arm.label]!;
   const armCells = cells.filter(cell => cell.armLabel === arm.label);
-  if (arm.label === 'heuristic') {
-    return {
-      label: arm.label,
-      policyId: arm.policyId,
-      policyVersion: policyVersion(arm.policyId),
-      model: arm.model,
-      matchScore: mean(cells.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean)),
-      incumbentScore: mean(cells.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean)),
-      diff: null as Interval | null,
-      promoted: false,
-      complete: allComplete,
-      latency: latencySummary(collector.latencies),
-      deadlineMs: DEADLINE_MS,
-      deadlineMisses: collector.deadlineMisses,
-      fallbacks: { deadline: collector.deadlineFallbacks, api: internalFallbacks, total: totalFallbacks },
-      fallbackRate: collector.decisions === 0 ? 0 : totalFallbacks / collector.decisions,
-      apiCalls,
-      cacheHits,
-    };
+  const batchIds =
+    arm.label === 'heuristic'
+      ? [...new Set(cells.map(cell => cell.incumbentBatchId))]
+      : armCells.map(cell => cell.candidateBatchId);
+  const completedAttempts = new Map<string, number>();
+  for (const batchId of batchIds) {
+    const batchManifest = store.getManifest(batchId)!;
+    for (const row of store.allBattles(batchId)) {
+      if (row.status !== 'completed') continue;
+      const battle = batchManifest.battles[row.index]!;
+      const seat = pilotSideFromManifestBattle(battle, arm.policyId) ?? (battle.p1.name === 'Pilot' ? 'p1' : 'p2');
+      completedAttempts.set(`${row.id}|${seat}`, row.attempts);
+    }
   }
-  return {
+  const official = officialRecords(recorder.records, completedAttempts);
+  const latency = summarizeLatency(official);
+  const deadlineFallbacks = official.filter(record => record.source === 'fallback' && record.timedOut).length;
+  const apiFallbacks = official.filter(record => record.source === 'fallback' && !record.timedOut).length;
+  const totalFallbacks = official.filter(record => record.source === 'fallback').length;
+  const base = {
     label: arm.label,
     policyId: arm.policyId,
     policyVersion: policyVersion(arm.policyId),
     model: arm.model,
+    latency,
+    deadlineMs: DEADLINE_MS,
+    deadlineMisses: official.filter(record => record.timedOut).length,
+    fallbacks: { deadline: deadlineFallbacks, api: apiFallbacks, total: totalFallbacks },
+    fallbackRate: official.length === 0 ? 0 : totalFallbacks / official.length,
+    apiCallsOfficial: official.reduce((sum, record) => sum + record.httpAttempts, 0),
+    apiCallsTotal: recorder.records.reduce((sum, record) => sum + record.httpAttempts, 0),
+    cacheHitsOfficial: official.filter(record => record.source === 'cache').length,
+    cacheHitsTotal: recorder.records.filter(record => record.source === 'cache').length,
+    officialDecisions: official.length,
+    recordedDecisions: recorder.records.length,
+  };
+  if (arm.label === 'heuristic') {
+    const incumbentMean = mean(cells.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean));
+    return { ...base, matchScore: incumbentMean, incumbentScore: incumbentMean, diff: null as Interval | null, promoted: false, complete: allComplete };
+  }
+  return {
+    ...base,
     matchScore: mean(armCells.map(cell => cell.candidateMean)),
     incumbentScore: mean(armCells.map(cell => cell.incumbentMean)),
-    diff: unbounded([]), // recomputed exactly from stored rows below
+    diff: unbounded([]) as Interval | null, // recomputed exactly from stored rows below
     promoted: false,
     complete: armCells.every(cell => cell.complete),
-    latency: latencySummary(collector.latencies),
-    deadlineMs: DEADLINE_MS,
-    deadlineMisses: collector.deadlineMisses,
-    fallbacks: { deadline: collector.deadlineFallbacks, api: internalFallbacks, total: totalFallbacks },
-    fallbackRate: collector.decisions === 0 ? 0 : totalFallbacks / collector.decisions,
-    apiCalls,
-    cacheHits,
   };
 });
 
@@ -433,8 +424,8 @@ let standardFailures = 0;
 let flashFailures = 0;
 
 {
-  const standardClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_MODEL, timeoutMs: DEADLINE_MS });
-  const flashClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_FLASH_MODEL, timeoutMs: DEADLINE_MS });
+  const standardClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_MODEL, timeoutMs: DEADLINE_MS, transport: FAKE_PROVIDER ? fakeDecisionTransport({ delayMs: 8 }) : undefined });
+  const flashClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_FLASH_MODEL, timeoutMs: DEADLINE_MS, transport: FAKE_PROVIDER ? fakeDecisionTransport({ delayMs: 1 }) : undefined });
   const probeSpecs = [
     { id: 'probe-offense-vs-balance', seed: [9201, 1, 2, 3] as [number, number, number, number], opponentTeam: 'balance' },
     { id: 'probe-offense-vs-stall', seed: [9202, 1, 2, 3] as [number, number, number, number], opponentTeam: 'stall' },
@@ -524,7 +515,7 @@ const report = {
     cells,
     complete: allComplete,
     latencyRecords: LATENCY_PATH,
-    telemetryNote: 'latency/deadline/fallback counts are persisted per decision in pilot-latency.jsonl and survive resumes; apiCalls/cacheHits cover live policy instances in the reporting process',
+    telemetryNote: 'per-decision telemetry (battle/attempt/seat/role/index/policy/model/source/HTTP attempts) is persisted in pilot-latency.jsonl; official latency/fallback aggregates use only each battle\'s completed attempt, abandoned-attempt calls are retained in totals',
     disagreements: {
       count: disagreements.length,
       comparedDecisions,
@@ -552,9 +543,9 @@ for (const arm of armSummaries) {
   console.log(
     `${arm.label} (${arm.policyId}${arm.model ? `, ${arm.model}` : ''}): matchScore=${arm.matchScore.toFixed(3)} ` +
       `diff=${arm.diff ? `${arm.diff.mean >= 0 ? '+' : ''}${arm.diff.mean.toFixed(3)} [${arm.diff.lower.toFixed(3)}, ${arm.diff.upper.toFixed(3)}]` : 'n/a'} ` +
-      `median=${arm.latency.medianMs}ms p95=${arm.latency.p95Ms}ms max=${arm.latency.maxMs}ms decisions=${arm.latency.decisions} ` +
+      `median=${arm.latency.allPilot.medianMs}ms p95=${arm.latency.allPilot.p95Ms}ms apiMedian=${arm.latency.apiBacked.medianMs}ms apiP95=${arm.latency.apiBacked.p95Ms}ms decisions=${arm.latency.allPilot.decisions} ` +
       `deadlineMisses=${arm.deadlineMisses} fallbacks=${arm.fallbacks.total} fallbackRate=${(arm.fallbackRate * 100).toFixed(1)}% ` +
-      `apiCalls=${arm.apiCalls} cacheHits=${arm.cacheHits} promoted=${arm.promoted}`,
+      `apiCallsOfficial=${arm.apiCallsOfficial} apiCallsTotal=${arm.apiCallsTotal} cacheHits=${arm.cacheHitsOfficial} promoted=${arm.promoted}`,
   );
 }
 console.log(

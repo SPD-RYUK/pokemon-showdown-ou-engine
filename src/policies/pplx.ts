@@ -191,7 +191,9 @@ export class PplxDeciderClient {
     observation: Observation,
     legalActions: LegalAction[],
     scores?: ActionScore[],
+    options: { signal?: AbortSignal } = {},
   ): Promise<DecidedResult> {
+    const externalSignal = options.signal;
     if (!this.options.apiKey) {
       const error = new DecisionError('no-api-key', 'OPENROUTER_API_KEY is not configured');
       this.stats.failures++;
@@ -238,8 +240,27 @@ export class PplxDeciderClient {
 
     const started = performance.now();
     let lastError: DecisionError | null = null;
+    const sleepWithAbort = async (ms: number): Promise<void> => {
+      if (!externalSignal) {
+        await this.sleep(ms);
+        return;
+      }
+      if (externalSignal.aborted) throw new DecisionError('cancelled', 'Decisions request cancelled');
+      await Promise.race([
+        this.sleep(ms),
+        new Promise<never>((_, reject) => {
+          externalSignal.addEventListener('abort', () => reject(new DecisionError('cancelled', 'Decisions request cancelled during retry backoff')), { once: true });
+        }),
+      ]);
+    };
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+      if (externalSignal?.aborted) {
+        lastError = new DecisionError('cancelled', 'Decisions request cancelled');
+        break;
+      }
       const controller = new AbortController();
+      const onExternalAbort = () => controller.abort();
+      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       try {
         this.stats.calls++;
@@ -254,12 +275,13 @@ export class PplxDeciderClient {
           signal: controller.signal,
         });
         clearTimeout(timer);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
 
         if (response.status < 200 || response.status >= 300) {
           const error = new DecisionError(`http_${response.status}`, `Decisions request failed with HTTP ${response.status}`);
           lastError = error;
           if ((response.status === 429 || response.status >= 500) && attempt < this.maxAttempts) {
-            await this.sleep(250 * attempt);
+            await sleepWithAbort(250 * attempt);
             continue;
           }
           throw error;
@@ -274,16 +296,24 @@ export class PplxDeciderClient {
         return this.toResult(validated, legalActions, latencyMs, false, attempt);
       } catch (error) {
         clearTimeout(timer);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
         const decisionError =
           error instanceof DecisionError
             ? error
-            : controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')
-              ? new DecisionError('timeout', `Decisions request timed out after ${this.timeoutMs}ms`)
-              : new DecisionError('network', this.sanitize(`Decisions request failed: ${error instanceof Error ? error.message : String(error)}`));
+            : externalSignal?.aborted
+              ? new DecisionError('cancelled', 'Decisions request cancelled')
+              : controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')
+                ? new DecisionError('timeout', `Decisions request timed out after ${this.timeoutMs}ms`)
+                : new DecisionError('network', this.sanitize(`Decisions request failed: ${error instanceof Error ? error.message : String(error)}`));
         lastError = decisionError;
         const retryable = decisionError.code === 'timeout' || decisionError.code === 'network' || /^http_(429|5\d\d)$/.test(decisionError.code);
         if (retryable && attempt < this.maxAttempts) {
-          await this.sleep(250 * attempt);
+          try {
+            await sleepWithAbort(250 * attempt);
+          } catch (sleepError) {
+            lastError = sleepError instanceof DecisionError ? sleepError : decisionError;
+            break;
+          }
           continue;
         }
         break;
@@ -420,28 +450,39 @@ export class PplxPolicy implements Policy {
 
   /** Source of the most recent decision: live model, internal fallback, or short-circuit. */
   lastSource: 'pplx' | 'fallback' | 'only-legal' | null = null;
+  /** Whether the most recent PPLX decision came from cache. */
+  lastFromCache = false;
 
-  constructor(
-    private readonly options: { rng: Prng; client: PplxDeciderClient; id?: string; version?: string },
-  ) {
+  constructor(private readonly options: { rng: Prng; client: PplxDeciderClient; id?: string; version?: string }) {
     this.id = options.id ?? 'pplx-decider';
     this.version = options.version ?? '1.0.0';
     this.model = options.client.model;
   }
 
-  async choose(observation: Observation, legalActions: LegalAction[]): Promise<LegalAction> {
+  /** Live HTTP attempt count from the client (includes in-flight attempts). */
+  get apiCalls(): number {
+    return this.options.client.stats.calls;
+  }
+
+  async choose(
+    observation: Observation,
+    legalActions: LegalAction[],
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LegalAction> {
     if (legalActions.length <= 1) {
       this.lastSource = 'only-legal';
+      this.lastFromCache = false;
       return legalActions[0]!;
     }
     const scores = evaluateActions(observation, legalActions, POSITIONAL_WEIGHTS);
     try {
-      const result = await this.options.client.decide(observation, legalActions, scores);
+      const result = await this.options.client.decide(observation, legalActions, scores, { signal: options.signal });
       this.syncStats();
       this.stats.successes++;
       this.stats.lastLatencyMs = result.latencyMs;
       this.stats.lastReason = null;
       this.lastSource = 'pplx';
+      this.lastFromCache = result.fromCache;
       return result.action;
     } catch (error) {
       this.syncStats();
@@ -449,6 +490,7 @@ export class PplxPolicy implements Policy {
       this.stats.lastReason = error instanceof DecisionError ? error.code : 'error';
       this.stats.lastLatencyMs = this.options.client.stats.lastLatencyMs;
       this.lastSource = 'fallback';
+      this.lastFromCache = false;
       return chooseBest(scores, this.options.rng);
     }
   }

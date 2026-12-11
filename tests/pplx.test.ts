@@ -233,6 +233,26 @@ describe('PplxDeciderClient (fake transport)', () => {
     expect(JSON.stringify(pplx.stats)).not.toContain(secret);
   });
 
+  it('propagates cancellation into retry backoff: no further attempt starts', async () => {
+    let calls = 0;
+    const transport: DecisionTransport = async () => {
+      calls++;
+      return { status: 500, json: { error: 'transient' } };
+    };
+    const client = new PplxDeciderClient({ apiKey: 'k', transport, maxAttempts: 5 });
+    const controller = new AbortController();
+    const started = performance.now();
+    const abortTimer = setTimeout(() => controller.abort(), 30);
+
+    await expect(client.decide(observation(), legal, undefined, { signal: controller.signal })).rejects.toMatchObject({
+      code: 'cancelled',
+    });
+    clearTimeout(abortTimer);
+
+    expect(calls).toBe(1);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   it('short-circuits wait and single-action decisions without calling the API', async () => {
     const { requests, transport } = recorder(async () => ({ status: 200, json: validBody() }));
     const pplx = policy(transport);

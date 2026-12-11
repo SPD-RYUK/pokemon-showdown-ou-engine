@@ -20,8 +20,8 @@ export interface RunBatchOptions {
   maxBattles?: number;
   battleTimeoutMs?: number;
   retryFailed?: boolean;
-  /** Optional transparent policy wrapper (benchmark timing, future search policies). */
-  wrapPolicy?: (policy: Policy, player: PlayerId) => Policy;
+  /** Optional transparent policy wrapper (benchmark timing, deadlines, telemetry). */
+  wrapPolicy?: (policy: Policy, player: PlayerId, battle: ScheduledBattle) => Policy;
   onProgress?: (progress: RunProgress) => void;
 }
 
@@ -44,7 +44,7 @@ export function configForBattle(
   manifest: BatchManifest,
   battle: ScheduledBattle,
   teamCache = new Map<string, Team>(),
-  wrapPolicy?: (policy: Policy, player: PlayerId) => Policy,
+  wrapPolicy?: (policy: Policy, player: PlayerId, battle: ScheduledBattle) => Policy,
 ): BattleConfig {
   const teamFor = (teamId: string): Team => {
     const cached = teamCache.get(teamId);
@@ -67,14 +67,14 @@ export function configForBattle(
       name: battle.p1.name,
       team: teamFor(battle.p1.teamId),
       policy: wrapPolicy
-        ? wrapPolicy(createPolicy(battle.p1.policyId, battle.p1.policySeed), 'p1')
+        ? wrapPolicy(createPolicy(battle.p1.policyId, battle.p1.policySeed), 'p1', battle)
         : createPolicy(battle.p1.policyId, battle.p1.policySeed),
     },
     p2: {
       name: battle.p2.name,
       team: teamFor(battle.p2.teamId),
       policy: wrapPolicy
-        ? wrapPolicy(createPolicy(battle.p2.policyId, battle.p2.policySeed), 'p2')
+        ? wrapPolicy(createPolicy(battle.p2.policyId, battle.p2.policySeed), 'p2', battle)
         : createPolicy(battle.p2.policyId, battle.p2.policySeed),
     },
   };

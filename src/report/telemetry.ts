@@ -26,26 +26,62 @@ export interface DecisionTelemetryRecord {
   actionId: string;
 }
 
+/** Which pilot comparison a run config froze: the default three Decider arms, or the search comparison. */
+export type PilotComparisonMode = 'default' | 'search-comparison';
+
 export interface PilotRunConfig {
   schemaVersion: 1;
+  /** Frozen before mode existed configs omit this and count as the default comparison. */
+  mode?: PilotComparisonMode;
+  /** Search-comparison runs that exclude the network Decider arm omit this as false. */
+  localOnly?: boolean;
   deadlineMs: number;
   fakeProvider: boolean;
   arms: Array<{ label: string; policyId: string; policyVersion: string; model: string | null }>;
   createdAt: string;
 }
 
+/** Fill the defaults for configs frozen before mode/localOnly were persisted. */
+export function normalizePilotRunConfig(config: PilotRunConfig): PilotRunConfig {
+  return { mode: 'default', localOnly: false, ...config };
+}
+
+/**
+ * Refuse a resume whose comparison mode, local-only flag, deadline or
+ * provider mode differs from the frozen config. Checked before any battle
+ * runs, so an incompatible resume cannot mutate the experiment first.
+ */
+export function assertCompatibleRunConfigSettings(
+  existing: PilotRunConfig,
+  incoming: Pick<PilotRunConfig, 'deadlineMs' | 'fakeProvider' | 'mode' | 'localOnly'>,
+): void {
+  const stored = normalizePilotRunConfig(existing);
+  const requested = normalizePilotRunConfig({ ...incoming, schemaVersion: 1, arms: [], createdAt: '' });
+  if (stored.mode !== requested.mode) {
+    throw new Error(
+      `incompatible run config: mode stored=${stored.mode} requested=${requested.mode}; refusing to resume`,
+    );
+  }
+  if (stored.localOnly !== requested.localOnly) {
+    throw new Error(
+      `incompatible run config: localOnly stored=${stored.localOnly} requested=${requested.localOnly}; refusing to resume`,
+    );
+  }
+  if (stored.deadlineMs !== requested.deadlineMs) {
+    throw new Error(
+      `incompatible run config: deadlineMs stored=${stored.deadlineMs} requested=${requested.deadlineMs}; refusing to resume`,
+    );
+  }
+  if (stored.fakeProvider !== requested.fakeProvider) {
+    throw new Error(
+      `incompatible run config: fakeProvider stored=${stored.fakeProvider} requested=${requested.fakeProvider}; refusing to resume`,
+    );
+  }
+}
+
 /** Refuse a resume whose deadline, provider mode or arm identities differ from the frozen config. */
 export function assertCompatibleRunConfig(existing: PilotRunConfig, incoming: PilotRunConfig): void {
-  if (existing.deadlineMs !== incoming.deadlineMs) {
-    throw new Error(
-      `incompatible run config: deadlineMs stored=${existing.deadlineMs} requested=${incoming.deadlineMs}; refusing to resume`,
-    );
-  }
-  if (existing.fakeProvider !== incoming.fakeProvider) {
-    throw new Error(
-      `incompatible run config: fakeProvider stored=${existing.fakeProvider} requested=${incoming.fakeProvider}; refusing to resume`,
-    );
-  }
+  assertCompatibleRunConfigSettings(existing, incoming);
   if (JSON.stringify(existing.arms) !== JSON.stringify(incoming.arms)) {
     throw new Error(
       `incompatible run config: arms stored=${JSON.stringify(existing.arms)} requested=${JSON.stringify(incoming.arms)}; refusing to resume`,
@@ -55,7 +91,7 @@ export function assertCompatibleRunConfig(existing: PilotRunConfig, incoming: Pi
 
 export function loadOrCreateRunConfig(path: string, desired: PilotRunConfig): PilotRunConfig {
   if (existsSync(path)) {
-    const existing = JSON.parse(readFileSync(path, 'utf8')) as PilotRunConfig;
+    const existing = normalizePilotRunConfig(JSON.parse(readFileSync(path, 'utf8')) as PilotRunConfig);
     assertCompatibleRunConfig(existing, desired);
     return existing;
   }

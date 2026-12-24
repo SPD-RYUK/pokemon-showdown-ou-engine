@@ -1,0 +1,42 @@
+{
+  "id": "champion-balance-v2",
+  "status": "FROZEN_PERMANENT_TEAM",
+  "frozenAt": "2026-12-15",
+  "format": "gen9ou",
+  "validator": "pokemon-showdown@0.11.11",
+  "file": "data/teams/champion-balance-v2.txt",
+  "sha256": "69688b47af2c30741a32c67f6ff96e76fa7e79e191d3bc03382b4c85a8d22830",
+  "previousHistoricalTeam": {
+    "id": "champion-balance-v1",
+    "file": "data/teams/curated/balance.txt",
+    "sha256": "27c790729a789a742e03e428d1dc609f7a234a7f33be063a5971c560e9dae282",
+    "preservedForBenchmarking": true
+  },
+  "species": [
+    "Gliscor",
+    "Slowking-Galar",
+    "Great Tusk",
+    "Zamazenta",
+    "Ogerpon-Wellspring",
+    "Kingambit"
+  ],
+  "roles": {
+    "Gliscor": "Spikes setter, Knock Off progress-maker, Poison Heal status sponge, Ground/Electric pivot (Tera Water).",
+    "Slowking-Galar": "Regenerator special wall, weather resetter via Chilly Reception, Future Sight pressure, Thunder Wave speed control (Tera Water).",
+    "Great Tusk": "Stealth Rock setter and Rapid Spin hazard control that directly threatens Gholdengo with Headlong Rush (Tera Steel).",
+    "Zamazenta": "138 Spe physical wall, anti-setup phazer via Roar, Iron Defense + Body Press late-game wincon (Tera Fire).",
+    "Ogerpon-Wellspring": "Water Absorb Rain check, Stall/Semistall breaker via Encore + Swords Dance + Ivy Cudgel/Power Whip (Tera Water).",
+    "Kingambit": "Supreme Overlord late-game cleaner, Sucker Punch priority vs Hyper Offense/Screens, Gholdengo/Dragapult check (Tera Dark)."
+  },
+  "screeningEvidence": {
+    "report": "data/runs/team-viability-adjust-candidate/report.json",
+    "games": 40,
+    "record": "17W-23L-0D (42.5%, vs 22.5% for curated/balance.txt on the same 10 competitive opponents)",
+    "meanTurns": 59.3,
+    "knownWeaknessesToMasterViaRL": [
+      "Rain (0-4 in 40-game screen): requires proactive Slowking-Galar Chilly Reception weather resets and Ogerpon-Wellspring Water Absorb positioning.",
+      "Absolute Territory Bulky Offense (0-4 in 40-game screen): AV Kyurem + NP Tornadus-T + Scarf Trick Gholdengo punish passive sequencing; requires sharp Knock Off, Thunder Wave, and Kingambit endgame preservation.",
+      "Dual Screens HO (0-4 in 40-game screen): requires disciplined Zamazenta Roar phazing, Ogerpon-Wellspring Encore disruption, and Kingambit Sucker Punch conservation."
+    ]
+  }
+}

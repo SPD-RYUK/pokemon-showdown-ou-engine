@@ -10,8 +10,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --exclude 'dist/**'",
+    "test:watch": "vitest --exclude 'dist/**'",
     "cli": "tsx src/cli.ts",
     "validate": "tsx src/cli.ts validate",
     "simulate": "tsx src/cli.ts simulate",
@@ -22,10 +22,16 @@
     "pplx-smoke": "tsx src/cli.ts pplx-smoke",
     "reliability": "tsx scripts/reliability.ts",
     "team-search": "tsx scripts/team-search.ts",
+    "search-witness": "tsx scripts/simulator-search-witness.ts",
     "pilot-compare": "tsx scripts/pilot-compare.ts",
-    "live-match": "tsx scripts/live-match.ts"
+    "import-metagame": "tsx scripts/import-metagame.ts",
+    "live-server": "sh scripts/live-server.sh",
+    "live-match": "tsx scripts/live-match.ts",
+    "rollout": "tsx scripts/rollout.ts",
+    "neural-eval": "tsx scripts/neural-eval.ts"
   },
   "dependencies": {
+    "onnxruntime-node": "1.31.1",
     "pokemon-showdown": "0.11.11"
   },
   "devDependencies": {

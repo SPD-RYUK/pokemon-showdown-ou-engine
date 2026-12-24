@@ -1,0 +1,59 @@
+Pelipper @ Damp Rock
+Ability: Drizzle
+Tera Type: Water
+EVs: 248 HP / 208 Def / 52 SpD
+Bold Nature
+- Hurricane
+- Surf
+- Roost
+- U-turn
+
+Barraskewda @ Life Orb
+Ability: Swift Swim
+Tera Type: Water
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Liquidation
+- Close Combat
+- Ice Fang
+- Aqua Jet
+
+Kingdra @ Choice Specs
+Ability: Swift Swim
+Tera Type: Dragon
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Hydro Pump
+- Draco Meteor
+- Ice Beam
+- Dragon Pulse
+
+Ludicolo @ Life Orb
+Ability: Swift Swim
+Tera Type: Grass
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Giga Drain
+- Hydro Pump
+- Ice Beam
+- Focus Blast
+
+Zapdos @ Heavy-Duty Boots
+Ability: Pressure
+Tera Type: Water
+EVs: 248 HP / 252 SpA / 8 Spe
+Timid Nature
+- Thunder
+- Hurricane
+- Volt Switch
+- Roost
+
+Gastrodon @ Leftovers
+Ability: Storm Drain
+Tera Type: Grass
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Stealth Rock
+- Recover
+- Earth Power
+- Ice Beam

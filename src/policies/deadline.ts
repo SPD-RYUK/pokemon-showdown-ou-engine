@@ -1,6 +1,13 @@
 import type { LegalAction, Observation, Policy } from '../engine/types.js';
 
-export type DecisionSource = 'live' | 'cache' | 'forced' | 'heuristic' | 'fallback';
+export type DecisionSource =
+  | 'live'
+  | 'cache'
+  | 'forced'
+  | 'heuristic'
+  | 'search-oneturn'
+  | 'simulator-search'
+  | 'fallback';
 
 export type FallbackReason = 'deadline' | 'policy-error' | 'invalid-result';
 
@@ -48,9 +55,15 @@ function classifySource(policy: Policy, legalActions: LegalAction[], fallbackUse
   if (fallbackUsed) return 'fallback';
   if (legalActions.length <= 1) return 'forced';
   const hinted = policy as SourceHintedPolicy;
+  if (hinted.lastSource === 'heuristic') return 'heuristic';
   if (hinted.lastSource === 'fallback') return 'fallback';
   if (hinted.lastSource === 'only-legal') return 'forced';
   if (hinted.lastSource === 'pplx') return hinted.lastFromCache ? 'cache' : 'live';
+  if (hinted.lastSource === 'search-oneturn' || hinted.lastSource === 'simulator-search') return hinted.lastSource;
+  // Search arms are neither the positional heuristic nor a provider call:
+  // record their own policy id as the source. An internal fallback hint
+  // (handled above) still wins, so fallback counts stay honest.
+  if (policy.id === 'search-oneturn' || policy.id === 'simulator-search') return policy.id;
   return 'heuristic';
 }
 

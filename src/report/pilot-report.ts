@@ -9,6 +9,7 @@ import {
   officialRecords,
   summarizeLatency,
   type DecisionTelemetryRecord,
+  type DispatchJournalAudit,
 } from './telemetry.js';
 
 export interface PilotReportArmInput {
@@ -47,7 +48,7 @@ export interface PilotArmSummary {
   latency: ReturnType<typeof summarizeLatency>;
   deadlineMs: number;
   deadlineMisses: number;
-  fallbacks: { deadline: number; api: number; total: number };
+  fallbacks: { deadline: number; api: number; local: number; total: number };
   fallbackRate: number;
   apiCallsOfficial: number;
   apiCallsTotal: number;
@@ -55,6 +56,8 @@ export interface PilotArmSummary {
   cacheHitsTotal: number;
   officialDecisions: number;
   recordedDecisions: number;
+  /** Official decisions by decision source (live, cache, forced, heuristic, search ids, fallback). */
+  decisionSources: Record<string, number>;
   telemetryAudit: ReturnType<typeof auditPilotTelemetry>;
   dispatchJournal: ArmDispatchStats;
 }
@@ -66,6 +69,13 @@ export interface PilotCellSummary extends PilotReportCellInput {
   complete: boolean;
   problems: ReturnType<typeof compareArms>['problems'];
   counts: ReturnType<typeof compareArms>['counts'];
+}
+
+interface PilotReport {
+  complete: boolean;
+  arms: PilotArmSummary[];
+  cells: PilotCellSummary[];
+  dispatchJournal: { path: string; totals: DispatchJournalAudit['totals']; unknownIds: string[] };
 }
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
@@ -110,7 +120,7 @@ export function buildPilotReport(options: {
   latencyPath: string;
   journalPath: string;
   deadlineMs: number;
-}): { complete: boolean; arms: PilotArmSummary[]; cells: PilotCellSummary[] } {
+}): PilotReport {
   const { store } = options;
   const journal = loadDispatchJournal(options.journalPath);
 
@@ -163,6 +173,9 @@ export function buildPilotReport(options: {
       telemetryAudit.missing.length === 0 && telemetryAudit.duplicate.length === 0 && telemetryAudit.outOfOrder.length === 0;
     const armCells = cellSummaries.filter(cell => cell.armLabel === arm.label);
     const fallbacksTotal = official.filter(record => record.source === 'fallback').length;
+    const lateFallbacks = official.filter(record => record.source === 'fallback' && record.timedOut).length;
+    const otherFallbacks = fallbacksTotal - lateFallbacks;
+    const dispatchJournal = dispatchStatsForArm(journal, arm.label, completedAttempts);
 
     return {
       label: arm.label,
@@ -178,19 +191,24 @@ export function buildPilotReport(options: {
       deadlineMs: options.deadlineMs,
       deadlineMisses: official.filter(record => record.timedOut).length,
       fallbacks: {
-        deadline: official.filter(record => record.source === 'fallback' && record.timedOut).length,
-        api: official.filter(record => record.source === 'fallback' && !record.timedOut).length,
+        deadline: lateFallbacks,
+        api: arm.model ? otherFallbacks : 0,
+        local: arm.model ? 0 : otherFallbacks,
         total: fallbacksTotal,
       },
       fallbackRate: official.length === 0 ? 0 : fallbacksTotal / official.length,
-      apiCallsOfficial: official.reduce((sum, record) => sum + record.httpAttempts, 0),
-      apiCallsTotal: records.reduce((sum, record) => sum + record.httpAttempts, 0),
+      apiCallsOfficial: dispatchJournal.official,
+      apiCallsTotal: dispatchJournal.dispatches,
       cacheHitsOfficial: official.filter(record => record.source === 'cache').length,
       cacheHitsTotal: records.filter(record => record.source === 'cache').length,
       officialDecisions: official.length,
       recordedDecisions: records.length,
+      decisionSources: official.reduce<Record<string, number>>((counts, record) => {
+        counts[record.source] = (counts[record.source] ?? 0) + 1;
+        return counts;
+      }, {}),
       telemetryAudit,
-      dispatchJournal: dispatchStatsForArm(journal, arm.label, completedAttempts),
+      dispatchJournal,
     };
   });
 
@@ -205,7 +223,14 @@ export function buildPilotReport(options: {
   for (const summary of arms) {
     const armCells = cellSummaries.filter(cell => cell.armLabel === summary.label);
     if (summary.label === 'heuristic') {
-      summary.matchScore = mean(cellSummaries.filter(cell => cell.armLabel === 'standard').map(cell => cell.incumbentMean));
+      // Each incumbent batch appears once per candidate cell; deduplicate by
+      // batch so the score is the incumbent's own mean whichever candidate
+      // arms were run (standard Decider, search arms, or local-only search).
+      const incumbentByBatch = new Map<string, number>();
+      for (const cell of cellSummaries) {
+        if (!incumbentByBatch.has(cell.incumbentBatchId)) incumbentByBatch.set(cell.incumbentBatchId, cell.incumbentMean);
+      }
+      summary.matchScore = mean([...incumbentByBatch.values()]);
       summary.incumbentScore = summary.matchScore;
       summary.diff = null;
       summary.promoted = false;
@@ -236,5 +261,10 @@ export function buildPilotReport(options: {
   }
 
   const complete = arms.filter(arm => arm.label !== 'heuristic').every(arm => arm.complete) && incumbentTelemetryClean;
-  return { complete, arms, cells: cellSummaries };
+  return {
+    complete,
+    arms,
+    cells: cellSummaries,
+    dispatchJournal: { path: options.journalPath, totals: journal.totals, unknownIds: journal.unknown },
+  };
 }

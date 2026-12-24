@@ -3,7 +3,7 @@ import { greedyDamage } from './greedy.js';
 import { pplxDecider, pplxDeciderFlash } from './pplx.js';
 import { positionalHeuristic } from './positional.js';
 import { randomLegal } from './random-legal.js';
-import { searchOneTurn } from './search.js';
+import { searchOneTurn, simulatorSearch } from './search.js';
 
 /** Every registered pilot, keyed by stable policy id. */
 export const POLICY_FACTORIES: Record<string, PolicyFactory> = {
@@ -11,6 +11,7 @@ export const POLICY_FACTORIES: Record<string, PolicyFactory> = {
   [greedyDamage.id]: greedyDamage,
   [positionalHeuristic.id]: positionalHeuristic,
   [searchOneTurn.id]: searchOneTurn,
+  [simulatorSearch.id]: simulatorSearch,
   [pplxDecider.id]: pplxDecider,
   [pplxDeciderFlash.id]: pplxDeciderFlash,
 };
@@ -29,4 +30,4 @@ export function policyVersion(id: string): string {
   return factory.version;
 }
 
-export { greedyDamage, positionalHeuristic, randomLegal, searchOneTurn, pplxDecider, pplxDeciderFlash };
+export { greedyDamage, positionalHeuristic, randomLegal, searchOneTurn, simulatorSearch, pplxDecider, pplxDeciderFlash };

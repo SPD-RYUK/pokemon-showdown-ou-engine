@@ -1,0 +1,59 @@
+Torkoal @ Heat Rock
+Ability: Drought
+Tera Type: Flying
+EVs: 248 HP / 252 Def / 8 SpD
+Bold Nature
+- Stealth Rock
+- Lava Plume
+- Rapid Spin
+- Will-O-Wisp
+
+Walking Wake @ Choice Specs
+Ability: Protosynthesis
+Tera Type: Water
+EVs: 12 HP / 244 SpA / 252 Spe
+Timid Nature
+- Hydro Steam
+- Draco Meteor
+- Flamethrower
+- Flip Turn
+
+Venusaur @ Life Orb
+Ability: Chlorophyll
+Tera Type: Fire
+EVs: 4 Def / 252 SpA / 252 Spe
+Modest Nature
+- Growth
+- Giga Drain
+- Earth Power
+- Weather Ball
+
+Raging Bolt @ Air Balloon
+Ability: Protosynthesis
+Tera Type: Fairy
+EVs: 252 SpA / 4 SpD / 252 Spe
+Modest Nature
+- Calm Mind
+- Thunderclap
+- Dragon Pulse
+- Weather Ball
+
+Great Tusk @ Heavy-Duty Boots
+Ability: Protosynthesis
+Tera Type: Steel
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Bulk Up
+- Headlong Rush
+- Ice Spinner
+- Rapid Spin
+
+Hatterene @ Eject Button
+Ability: Magic Bounce
+Tera Type: Water
+EVs: 252 HP / 204 Def / 52 Spe
+Bold Nature
+- Calm Mind
+- Draining Kiss
+- Healing Wish
+- Psyshock

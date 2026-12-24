@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-11T13:58:14.314Z",
+  "format": "gen9ou",
+  "selectionHash": "c66a5eccf29753bad01d09a4aedd7d3cce857efdf1cfee6c0de3a1209fc37532",
+  "selection": {
+    "url": "https://huggingface.co/datasets/HolidayOugi/pokemon-showdown-replays/resolve/b2646c6833265bb0829c2d619112d62be59c6dc1/%5BGen%209%5D%20OU_part13.parquet",
+    "sha256": "aa5d95102485c627cd6e057a03d21f65f1b37dbbc090a927b931facdc07b9ed0",
+    "eligibleByMonth": {
+      "2026-09": 52299,
+      "2026-10": 32984
+    },
+    "rule": "Per UTC month, first 64 ladder-prefix IDs by SHA-256, then up to 32 further rows rated >=1700 by the same ordering."
+  },
+  "counts": {
+    "requested": 192,
+    "fetched": 0,
+    "cached": 0,
+    "snapshotRows": 192,
+    "unique": 192,
+    "skipped": 0,
+    "failed": 0
+  },
+  "issues": [],
+  "usage": {
+    "month": "2026-08",
+    "url": "https://www.smogon.com/stats/2026-08/chaos/gen9ou-1695.json",
+    "retrievedAt": "2026-12-11T13:58:14.025Z",
+    "weight": 1695,
+    "species": 291
+  },
+  "cutoff": "2026-10-01",
+  "highRatedRule": "Minimum known rating across aliases >= 1700, dated battles only",
+  "coverage": {
+    "replays": 192,
+    "pokemonSeen": 2304,
+    "itemsRevealed": 919,
+    "abilitiesRevealed": 550,
+    "movesRevealed": 3716,
+    "teraRevealed": 257,
+    "itemUnknown": 1385,
+    "abilityUnknown": 1754,
+    "moveSlotsUnknown": 5500,
+    "evsUnknown": 2304
+  },
+  "partitions": {
+    "total": 192,
+    "count": 192,
+    "earliestDate": "2026-09-01",
+    "latestDate": "2026-10-26",
+    "ratedCount": 186,
+    "unratedCount": 6,
+    "minRating": 1000,
+    "maxRating": 1826,
+    "train": {
+      "count": 96,
+      "earliestDate": "2026-09-01",
+      "latestDate": "2026-09-30",
+      "ratedCount": 91,
+      "unratedCount": 5,
+      "minRating": 1000,
+      "maxRating": 1826
+    },
+    "evaluation": {
+      "count": 96,
+      "earliestDate": "2026-10-01",
+      "latestDate": "2026-10-26",
+      "ratedCount": 95,
+      "unratedCount": 1,
+      "minRating": 1000,
+      "maxRating": 1819
+    },
+    "highRated": {
+      "count": 67,
+      "earliestDate": "2026-09-02",
+      "latestDate": "2026-10-26",
+      "ratedCount": 67,
+      "unratedCount": 0,
+      "minRating": 1700,
+      "maxRating": 1826
+    },
+    "excluded": {
+      "count": 0,
+      "earliestDate": null,
+      "latestDate": null,
+      "ratedCount": 0,
+      "unratedCount": 0,
+      "minRating": null,
+      "maxRating": null
+    }
+  },
+  "hashes": {
+    "battles.jsonl": "caf353a620a3a30d8bd7c2db5fa38338a6c12c313b925b4e4f972df37bd46d4f",
+    "partitions.json": "ddcdc9118b01da766a15d19289416de12ae9533e191d7e22e6c5e24394278802",
+    "usage.json": "a929e77caf0f9a41350967fc6de19bb3a30e41161e98c374e2877589e6a74626",
+    "prior.json": "5bf65c3609eaada564add971f74d092cfab6eafe9d3e1197383ceb1eacd64299",
+    "selection.json": "c66a5eccf29753bad01d09a4aedd7d3cce857efdf1cfee6c0de3a1209fc37532"
+  }
+}

@@ -182,3 +182,10 @@ describe('withDeadline', () => {
     expect(action.id).toBe('move:1'); // first legal replaces the invalid fallback
   });
 });
+
+it('attributes a simulator-search decision delegated to its positional heuristic', async () => {
+  const sources: string[] = [];
+  const pilot = { id: 'simulator-search', version: '1', lastSource: 'heuristic', choose: () => legal[0]! };
+  await withDeadline(pilot, { deadlineMs: 5000, fallback: fallback(), onDecision: r => sources.push(r.source) }).choose(observation(), legal);
+  expect(sources).toEqual(['heuristic']);
+});

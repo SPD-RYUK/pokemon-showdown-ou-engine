@@ -1,0 +1,9 @@
+{
+  "id": "champion-tuskhatt-v4",
+  "sourceId": "smogon-79b81439d4495cc2",
+  "name": "TuskHatt Bandnite",
+  "archetype": "bulky-offense",
+  "file": "data/teams/champion-tuskhatt-v4.txt",
+  "sha256": "f802e4ddc94fc992eecdd79ce7ec4e47d9efb6b1e0cdc8b2a0a1e7828f39a257",
+  "gauntletResult": "22W-2L (91.7%) vs 16W-8L (66.7%) champion-samu-cress-v3"
+}

@@ -48,7 +48,7 @@ export class ShowdownClient {
   private intentionalClose = false;
   private loggedIn = false;
   private reconnecting = false;
-  private loginWaiters: Array<() => void> = [];
+  private finishLogin?: () => void;
   readonly battleRooms = new Set<string>();
 
   constructor(private readonly options: ShowdownClientOptions) {}
@@ -61,10 +61,10 @@ export class ShowdownClient {
     return new Promise<void>((resolve, reject) => {
       const factory = this.options.transportFactory ?? webSocketTransport;
       let settled = false;
-      this.loginWaiters.push(() => {
+      this.finishLogin = () => {
         settled = true;
         resolve();
-      });
+      };
       this.transport = factory(this.options.url, {
         open: () => {},
         message: data => this.handleData(data),
@@ -91,10 +91,10 @@ export class ShowdownClient {
       }
       if (line.startsWith('|updateuser|')) {
         const [, , userName, named] = line.split('|');
-        if (named === '1') {
+        if (named === '1' && !this.loggedIn) {
           this.loggedIn = true;
-          const waiters = this.loginWaiters.splice(0);
-          for (const waiter of waiters) waiter();
+          this.finishLogin?.();
+          this.finishLogin = undefined;
           this.options.onLogin?.();
           for (const battleRoom of this.battleRooms) this.send('', `|/join ${battleRoom}`);
           if (userName && userName.trim() !== this.options.name) {
@@ -110,10 +110,9 @@ export class ShowdownClient {
   private handleClose(): void {
     this.transport = null;
     this.loggedIn = false;
-    if (this.intentionalClose) {
-      this.options.onDisconnect?.();
-      return;
-    }
+    this.finishLogin = undefined;
+    this.options.onDisconnect?.();
+    if (this.intentionalClose) return;
     void this.reconnect();
   }
 
@@ -124,6 +123,7 @@ export class ShowdownClient {
     const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     for (let attempt = 0; attempt < attempts; attempt++) {
       await sleep((this.options.reconnectDelayMs ?? 500) * 2 ** attempt);
+      if (this.intentionalClose) break;
       try {
         await this.connect();
         this.reconnecting = false;
@@ -133,7 +133,6 @@ export class ShowdownClient {
       }
     }
     this.reconnecting = false;
-    this.options.onDisconnect?.();
   }
 
   /** Force a dropped connection (used to validate reconnect handling). */

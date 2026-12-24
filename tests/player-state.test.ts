@@ -95,3 +95,34 @@ describe('PlayerView boost lifecycle', () => {
     expect(opponent.hpPercent).toBe(25);
   });
 });
+
+it('retains the current private switch slot when Showdown reorders the party', () => {
+  const view = new PlayerView('p1');
+  const request = dragoniteRequest();
+  const observe = () => view.observe({ battleId: 'slots', format: 'gen9ou', request, requestType: 'move' });
+  observe();
+  request.side!.pokemon.reverse();
+  request.side!.pokemon[0]!.active = true;
+  request.side!.pokemon[1]!.active = false;
+  const current = observe();
+  expect(current.self.roster.find(mon => mon.species === 'Dragonite')?.requestSlot).toBe(2);
+  expect(current.self.active[0]?.requestSlot).toBe(1);
+});
+
+it('distinguishes a revealed consumed opponent item from a currently held item', () => {
+  const view = new PlayerView('p1');
+  view.apply('|switch|p2a: Bolt|Raging Bolt|100/100');
+  const read = () => view.observe({ battleId: 'items', format: 'gen9ou', request: dragoniteRequest(), requestType: 'move' }).opponent.active[0]!;
+  expect(read().itemRemoved).toBeUndefined();
+  view.apply('|-enditem|p2a: Bolt|Booster Energy');
+  expect(read()).toMatchObject({ revealedItem: 'Booster Energy', itemRemoved: true });
+  view.apply('|-item|p2a: Bolt|Leftovers|[from] move: Trick');
+  expect(read().itemRemoved).toBeUndefined();
+  expect(read().revealedItem).toBe('Leftovers');
+});
+
+it('excludes wall-clock timestamps from reproducible policy history', () => {
+  const view = new PlayerView('p1');
+  view.apply('|t:|1790000012');
+  expect(view.history).toEqual([]);
+});

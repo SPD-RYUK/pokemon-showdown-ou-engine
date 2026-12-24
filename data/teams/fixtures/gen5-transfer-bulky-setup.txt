@@ -1,0 +1,59 @@
+Zamazenta @ Leftovers
+Ability: Dauntless Shield
+Tera Type: Steel
+EVs: 252 HP / 88 Def / 168 Spe
+Jolly Nature
+- Iron Defense
+- Body Press
+- Crunch
+- Roar
+
+Hatterene @ Leftovers
+Ability: Magic Bounce
+Tera Type: Water
+EVs: 252 HP / 204 Def / 52 Spe
+Bold Nature
+- Calm Mind
+- Draining Kiss
+- Psyshock
+- Mystical Fire
+
+Raging Bolt @ Leftovers
+Ability: Protosynthesis
+Tera Type: Fairy
+EVs: 252 HP / 168 Def / 88 SpA
+Modest Nature
+- Calm Mind
+- Thunderclap
+- Dragon Pulse
+- Thunderbolt
+
+Clefable @ Leftovers
+Ability: Magic Guard
+Tera Type: Water
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Calm Mind
+- Moonblast
+- Moonlight
+- Stealth Rock
+
+Gliscor @ Toxic Orb
+Ability: Poison Heal
+Tera Type: Water
+EVs: 244 HP / 252 Def / 12 Spe
+Impish Nature
+- Swords Dance
+- Earthquake
+- Facade
+- Protect
+
+Corviknight @ Rocky Helmet
+Ability: Pressure
+Tera Type: Dragon
+EVs: 248 HP / 252 Def / 8 SpD
+Impish Nature
+- Bulk Up
+- Brave Bird
+- Roost
+- Defog

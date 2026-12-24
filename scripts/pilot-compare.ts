@@ -15,11 +15,21 @@
  * (submitting the standard model's action) and records every position where
  * they chose differently, with the full observation/state for replay.
  *
+ * `--search-comparison` instead runs the frozen heuristic incumbent vs the
+ * static search-oneturn arm vs the simulator-search arm vs the standard
+ * Decider on the identical task-4 finals schedule (same experiment ids,
+ * seeds, teams and opponents). `--local-only` (only with
+ * `--search-comparison`) drops the network Decider arm for a no-network
+ * experiment. The disagreement probe is skipped in search mode. The mode
+ * and local-only flag are frozen in pilot-run-config.json, so a resume
+ * under a different mode is refused.
+ *
  * Usage: npm run pilot-compare [-- --deadline-ms 5000]
+ *   [-- --search-comparison [--local-only]]
  * (POKESHOW_DB_PATH selects the database; OPENROUTER_API_KEY comes from .env)
  */
 import { dirname, join } from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runBattle } from '../src/engine/battle.js';
 import { validateTeamText } from '../src/engine/validate.js';
@@ -41,11 +51,17 @@ import { compareArms } from '../src/report/matching.js';
 import { buildPilotReport } from '../src/report/pilot-report.js';
 import {
   TelemetryRecorder,
-  loadDispatchJournal,
+  assertCompatibleRunConfigSettings,
   loadOrCreateRunConfig,
   wrapPilotTelemetry,
+  type PilotComparisonMode,
   type PilotRunConfig,
 } from '../src/report/telemetry.js';
+import {
+  SIMULATOR_SEARCH_POLICY_ID,
+  assertValidPilotComparisonFlags,
+  searchComparisonArms,
+} from '../src/report/pilot-search-comparison.js';
 import {
   BASELINES,
   DEV_TIE_BREAK_RULE,
@@ -68,13 +84,32 @@ try {
 }
 
 const { values: cliValues } = parseArgs({
-  options: { 'deadline-ms': { type: 'string', default: '5000' }, 'fake-provider': { type: 'boolean', default: false }, 'report-only': { type: 'boolean', default: false }, out: { type: 'string' } },
+  options: { 'deadline-ms': { type: 'string', default: '5000' }, 'fake-provider': { type: 'boolean', default: false }, 'search-comparison': { type: 'boolean', default: false }, 'local-only': { type: 'boolean', default: false }, 'report-only': { type: 'boolean', default: false }, out: { type: 'string' } },
 });
 const DEADLINE_MS = Number(cliValues['deadline-ms']);
 const FAKE_PROVIDER = cliValues['fake-provider'] === true;
+const SEARCH_COMPARISON = cliValues['search-comparison'] === true;
+const LOCAL_ONLY = cliValues['local-only'] === true;
+const MODE: PilotComparisonMode = SEARCH_COMPARISON ? 'search-comparison' : 'default';
 if (!Number.isFinite(DEADLINE_MS) || DEADLINE_MS <= 0) {
   console.error('--deadline-ms must be a positive number');
   process.exit(2);
+}
+try {
+  assertValidPilotComparisonFlags({ mode: MODE, localOnly: LOCAL_ONLY, fakeProvider: FAKE_PROVIDER });
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(2);
+}
+if (SEARCH_COMPARISON && cliValues['report-only'] !== true) {
+  // Fail before opening the database or running development battles when
+  // this build has no simulator-search policy registered yet.
+  try {
+    policyVersion(SIMULATOR_SEARCH_POLICY_ID);
+  } catch {
+    console.error(`--search-comparison requires the ${SIMULATOR_SEARCH_POLICY_ID} policy, which is not registered in this build`);
+    process.exit(2);
+  }
 }
 
 const DB_PATH = process.env.POKESHOW_DB_PATH ?? 'data/runs/pokeshow.sqlite';
@@ -82,6 +117,7 @@ const OUT_PATH = join(dirname(DB_PATH), 'pilot-compare.json');
 const DISAGREEMENTS_PATH = join(dirname(DB_PATH), 'pilot-disagreements.json');
 const LATENCY_PATH = join(dirname(DB_PATH), 'pilot-latency.jsonl');
 const JOURNAL_PATH = join(dirname(DB_PATH), 'dispatch-journal.jsonl');
+const RUN_CONFIG_PATH = join(dirname(DB_PATH), 'pilot-run-config.json');
 const CREATED_AT = '2026-12-11T00:00:00.000Z';
 const DEV_PAIRS = 10;
 const DEV_SEED = 9100;
@@ -113,6 +149,16 @@ if (cliValues['report-only'] === true) {
       [key: string]: unknown;
     };
   };
+  // A skeleton frozen under a different comparison mode must not be
+  // regenerated under this run's flags (legacy skeletons are default mode).
+  const skeletonMode = (skeleton.final.mode as PilotComparisonMode | undefined) ?? 'default';
+  if (skeletonMode !== MODE || (skeleton.final.localOnly === true) !== LOCAL_ONLY) {
+    console.error(
+      `incompatible report-only mode: skeleton mode=${skeletonMode} localOnly=${skeleton.final.localOnly === true} requested mode=${MODE} localOnly=${LOCAL_ONLY}; refusing to regenerate`,
+    );
+    store.close();
+    process.exit(2);
+  }
   const built = buildPilotReport({
     store,
     arms: skeleton.final.arms,
@@ -139,6 +185,7 @@ if (cliValues['report-only'] === true) {
         arms: built.arms,
         cells: built.cells,
         complete: built.complete,
+        dispatchJournal: built.dispatchJournal,
         disagreements: skeleton.final.disagreements,
       },
     }, null, 2)}\n`,
@@ -148,6 +195,24 @@ if (cliValues['report-only'] === true) {
   process.exit(built.complete ? 0 : 1);
 }
 
+// Refuse an incompatible resume before any battle runs: mode/local-only,
+// deadline and provider mode are frozen in the run config. (Arm identities
+// are checked again once the incumbent is frozen, below.)
+if (existsSync(RUN_CONFIG_PATH)) {
+  try {
+    const frozen = JSON.parse(readFileSync(RUN_CONFIG_PATH, 'utf8')) as PilotRunConfig;
+    assertCompatibleRunConfigSettings(frozen, {
+      mode: MODE,
+      localOnly: LOCAL_ONLY,
+      deadlineMs: DEADLINE_MS,
+      fakeProvider: FAKE_PROVIDER,
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    store.close();
+    process.exit(2);
+  }
+}
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
 const unbounded = (diffs: number[]): Interval =>
@@ -266,7 +331,7 @@ if (!frozenIncumbent) {
     OUT_PATH,
     `${JSON.stringify({
       development: { opponent: DEV_OPPONENT, tieBreakRule: DEV_TIE_BREAK_RULE, table: devTable, incumbent: null, error: 'incomplete development coverage' },
-      final: { opponents: FINAL_OPPONENTS, deadlineMs: DEADLINE_MS },
+      final: { opponents: FINAL_OPPONENTS, deadlineMs: DEADLINE_MS, mode: MODE, localOnly: LOCAL_ONLY },
     }, null, 2)}\n`,
   );
   console.error(`development selection FAILED (incomplete coverage): ${JSON.stringify(devTable)}`);
@@ -275,28 +340,35 @@ if (!frozenIncumbent) {
 }
 
 // --- Finals: heuristic incumbent vs standard Decider vs Flash, one frozen schedule ---
+// Search mode swaps the candidate set (static search-oneturn, simulator-search,
+// standard Decider unless local-only) on the identical schedule: the finals
+// loop below keeps the task-4 experiment ids, seeds, teams and opponents.
 interface ArmDef {
-  label: 'heuristic' | 'standard' | 'flash';
+  label: string;
   policyId: string;
   model: string | null;
 }
-const ARMS: ArmDef[] = [
-  { label: 'heuristic', policyId: frozenIncumbent, model: null },
-  { label: 'standard', policyId: 'pplx-decider', model: PPLX_MODEL },
-  { label: 'flash', policyId: 'pplx-decider-flash', model: PPLX_FLASH_MODEL },
-];
+const ARMS: ArmDef[] = SEARCH_COMPARISON
+  ? searchComparisonArms({ incumbentPolicyId: frozenIncumbent, localOnly: LOCAL_ONLY, standardModel: PPLX_MODEL })
+  : [
+      { label: 'heuristic', policyId: frozenIncumbent, model: null },
+      { label: 'standard', policyId: 'pplx-decider', model: PPLX_MODEL },
+      { label: 'flash', policyId: 'pplx-decider-flash', model: PPLX_FLASH_MODEL },
+    ];
 const recorders: Record<string, TelemetryRecorder> = Object.fromEntries(
   ARMS.map(arm => [arm.label, new TelemetryRecorder(LATENCY_PATH, arm.label, JOURNAL_PATH)]),
 );
 const runConfig: PilotRunConfig = {
   schemaVersion: 1,
+  mode: MODE,
+  localOnly: LOCAL_ONLY,
   deadlineMs: DEADLINE_MS,
   fakeProvider: FAKE_PROVIDER,
   arms: ARMS.map(arm => ({ label: arm.label, policyId: arm.policyId, policyVersion: policyVersion(arm.policyId), model: arm.model })),
   createdAt: CREATED_AT,
 };
 try {
-  loadOrCreateRunConfig(join(dirname(DB_PATH), 'pilot-run-config.json'), runConfig);
+  loadOrCreateRunConfig(RUN_CONFIG_PATH, runConfig);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   store.close();
@@ -383,12 +455,12 @@ const built = buildPilotReport({
   deadlineMs: DEADLINE_MS,
 });
 const armSummaries = built.arms;
-const dispatchAudit = loadDispatchJournal(JOURNAL_PATH);
 if (!built.complete) allComplete = false;
 
 store.close();
 
 // --- Disagreement probe: standard vs Flash on identical positions ---
+// Skipped in search-comparison mode: there is no Flash arm to disagree with.
 interface Disagreement {
   battleId: string;
   turn: number;
@@ -410,7 +482,7 @@ let comparedDecisions = 0;
 let standardFailures = 0;
 let flashFailures = 0;
 
-{
+if (!SEARCH_COMPARISON) {
   const standardClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_MODEL, timeoutMs: DEADLINE_MS, transport: FAKE_PROVIDER ? fakeDecisionTransport({ delayMs: 8 }) : undefined });
   const flashClient = new PplxDeciderClient({ apiKey: API_KEY, model: PPLX_FLASH_MODEL, timeoutMs: DEADLINE_MS, transport: FAKE_PROVIDER ? fakeDecisionTransport({ delayMs: 1 }) : undefined });
   const probeSpecs = [
@@ -498,29 +570,33 @@ const report = {
     pairsPerCell: FINAL_PAIRS,
     baseSeed: FINAL_SEED,
     deadlineMs: DEADLINE_MS,
+    mode: MODE,
+    localOnly: LOCAL_ONLY,
     arms: armSummaries,
     cells: built.cells,
     complete: built.complete,
     latencyRecords: LATENCY_PATH,
     telemetryNote: 'per-decision telemetry (battle/SQLite attempt/seat/role/index/policy/model/source/HTTP attempts) is persisted in pilot-latency.jsonl; official aggregates use only each battle\'s completed attempt; HTTP dispatches are journaled before sending in dispatch-journal.jsonl (intent without outcome = unknown, retained in usage totals only)',
-    dispatchJournal: {
-      path: JOURNAL_PATH,
-      totals: dispatchAudit.totals,
-      unknownIds: dispatchAudit.unknown,
-    },
-    disagreements: {
-      count: disagreements.length,
-      comparedDecisions,
-      standardFailures,
-      flashFailures,
-      artifact: DISAGREEMENTS_PATH,
-    },
+    dispatchJournal: built.dispatchJournal,
+    disagreements: SEARCH_COMPARISON
+      ? null
+      : {
+          count: disagreements.length,
+          comparedDecisions,
+          standardFailures,
+          flashFailures,
+          artifact: DISAGREEMENTS_PATH,
+        },
   },
   missingCoverage: ['external competitive validation belongs to a later assignment (internal held-out opponents only)'],
 };
 writeFileSync(OUT_PATH, `${JSON.stringify(report, null, 2)}\n`);
 
-console.log(`pilot comparison: heuristic(${frozenIncumbent}) vs standard Decider vs Flash Decider`);
+console.log(
+  SEARCH_COMPARISON
+    ? `search comparison${LOCAL_ONLY ? ' (local-only)' : ''}: heuristic(${frozenIncumbent}) vs search-oneturn vs simulator-search${LOCAL_ONLY ? '' : ' vs standard Decider'}`
+    : `pilot comparison: heuristic(${frozenIncumbent}) vs standard Decider vs Flash Decider`,
+);
 console.log(
   `development vs ${DEV_OPPONENT.policyId}@${DEV_OPPONENT.policyVersion}/${DEV_OPPONENT.teamId}: ` +
     `${devTable.map(entry => `${entry.baseline}=${entry.meanScore.toFixed(3)}`).join(' ')} -> incumbent ${frozenIncumbent}@${policyVersion(frozenIncumbent)}`,
@@ -540,8 +616,15 @@ for (const arm of armSummaries) {
       `apiCallsOfficial=${arm.apiCallsOfficial} apiCallsTotal=${arm.apiCallsTotal} cacheHits=${arm.cacheHitsOfficial} promoted=${arm.promoted}`,
   );
 }
+if (SEARCH_COMPARISON) {
+  for (const arm of armSummaries) {
+    console.log(`${arm.label} decision sources: ${JSON.stringify(arm.decisionSources)}`);
+  }
+}
 console.log(
-  `disagreement probe: ${disagreements.length} differing positions of ${comparedDecisions} compared (standard failures=${standardFailures}, flash failures=${flashFailures}) -> ${DISAGREEMENTS_PATH}`,
+  SEARCH_COMPARISON
+    ? 'disagreement probe: skipped in search-comparison mode'
+    : `disagreement probe: ${disagreements.length} differing positions of ${comparedDecisions} compared (standard failures=${standardFailures}, flash failures=${flashFailures}) -> ${DISAGREEMENTS_PATH}`,
 );
 console.log(`report ${OUT_PATH}`);
 

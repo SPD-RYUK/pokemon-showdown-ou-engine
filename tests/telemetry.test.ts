@@ -12,6 +12,7 @@ import { Prng } from '../src/engine/prng.js';
 import {
   TelemetryRecorder,
   assertCompatibleRunConfig,
+  assertCompatibleRunConfigSettings,
   auditPilotTelemetry,
   loadDispatchJournal,
   officialRecords,
@@ -108,6 +109,72 @@ describe('wrapPilotTelemetry pilot-only attribution', () => {
     expect(recorder.records.map(record => record.source)).toEqual(['live', 'forced']);
     expect(recorder.records[0]).toMatchObject({ model: 'perplexity/pplx-decider-v1.3:free', httpAttempts: 1 });
     expect(recorder.records[1]).toMatchObject({ httpAttempts: 0 });
+  });
+
+  it('labels static and simulator search decisions with their own source ids, not heuristic', async () => {
+    const dir = tmp();
+    const battle = manifest().battles[0]!;
+    const stub = (id: string): Policy => ({ id, version: '9.9.9', choose: () => legal[0]! });
+
+    for (const [policyId, armLabel] of [['search-oneturn', 'search-oneturn'], ['simulator-search', 'simulator-search']] as const) {
+      const recorder = new TelemetryRecorder(join(dir, `${armLabel}.jsonl`), armLabel);
+      const wrapped = wrapPilotTelemetry({
+        policy: stub(policyId), player: 'p1', battle, attempt: 1, deadlineMs: 1000,
+        fallback: positionalHeuristic.create(1), recorder, armLabel, model: null,
+      });
+      await wrapped.choose(observation(battle.id), legal);
+      // A single legal action stays honestly 'forced', never the search source.
+      await wrapped.choose(observation(battle.id), [legal[0]!]);
+
+      expect(recorder.records.map(record => record.source)).toEqual([policyId, 'forced']);
+      expect(recorder.records[0]).toMatchObject({ policyId, policyVersion: '9.9.9', arm: armLabel, model: null, httpAttempts: 0 });
+      expect(recorder.records.map(record => record.source)).not.toContain('heuristic');
+    }
+  });
+
+  it('counts a slow simulator-search decision as a deadline fallback and miss, not heuristic', async () => {
+    const dir = tmp();
+    const recorder = new TelemetryRecorder(join(dir, 'sim.jsonl'), 'simulator-search');
+    const battle = manifest().battles[0]!;
+    const slow: Policy = {
+      id: 'simulator-search', version: '9.9.9',
+      async choose() {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return legal[1]!;
+      },
+    };
+    const wrapped = wrapPilotTelemetry({
+      policy: slow, player: 'p1', battle, attempt: 1, deadlineMs: 10,
+      fallback: positionalHeuristic.create(1), recorder, armLabel: 'simulator-search', model: null,
+    });
+    await wrapped.choose(observation(battle.id), legal);
+
+    expect(recorder.records).toHaveLength(1);
+    expect(recorder.records[0]).toMatchObject({
+      source: 'fallback', timedOut: true, deadlineMissed: true, reason: 'deadline', policyId: 'simulator-search',
+    });
+  });
+
+  it('counts a failing static search decision as a policy-error fallback, not heuristic', async () => {
+    const dir = tmp();
+    const recorder = new TelemetryRecorder(join(dir, 'static.jsonl'), 'search-oneturn');
+    const battle = manifest().battles[0]!;
+    const failing: Policy = {
+      id: 'search-oneturn', version: '9.9.9',
+      choose() {
+        throw new Error('sim blew up');
+      },
+    };
+    const wrapped = wrapPilotTelemetry({
+      policy: failing, player: 'p1', battle, attempt: 1, deadlineMs: 1000,
+      fallback: positionalHeuristic.create(1), recorder, armLabel: 'search-oneturn', model: null,
+    });
+    const action = await wrapped.choose(observation(battle.id), legal);
+
+    expect(legal.map(candidate => candidate.id)).toContain(action.id);
+    expect(recorder.records[0]).toMatchObject({
+      source: 'fallback', timedOut: false, deadlineMissed: false, reason: 'policy-error', policyId: 'search-oneturn',
+    });
   });
 
   it('summarizes all-pilot and API-backed latency separately', () => {
@@ -249,6 +316,38 @@ describe('official attempt filtering and resume', () => {
     expect(() => assertCompatibleRunConfig(base, { ...base, deadlineMs: 1000 })).toThrow(/deadlineMs/);
     expect(() => assertCompatibleRunConfig(base, { ...base, arms: [] })).toThrow(/arms/);
     expect(() => assertCompatibleRunConfig(base, base)).not.toThrow();
+  });
+
+  it('refuses to resume across comparison mode or local-only, while legacy configs count as default', () => {
+    const search: PilotRunConfig = {
+      schemaVersion: 1,
+      mode: 'search-comparison',
+      localOnly: true,
+      deadlineMs: 5000,
+      fakeProvider: false,
+      arms: [{ label: 'simulator-search', policyId: 'simulator-search', policyVersion: '1.0.0', model: null }],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(() => assertCompatibleRunConfig(search, { ...search, mode: 'default' })).toThrow(/mode/);
+    expect(() => assertCompatibleRunConfig(search, { ...search, localOnly: false })).toThrow(/localOnly/);
+    expect(() => assertCompatibleRunConfig(search, search)).not.toThrow();
+
+    // Settings-only check (used before any battle runs on an incompatible resume).
+    expect(() => assertCompatibleRunConfigSettings(search, { ...search, mode: 'default' })).toThrow(/mode/);
+    expect(() => assertCompatibleRunConfigSettings(search, { ...search, localOnly: false })).toThrow(/localOnly/);
+    const differentArms: PilotRunConfig = { ...search, arms: [] };
+    expect(() => assertCompatibleRunConfigSettings(search, differentArms)).not.toThrow();
+
+    // A config frozen before mode existed is the default comparison, non-local.
+    const legacy: PilotRunConfig = {
+      schemaVersion: 1,
+      deadlineMs: 5000,
+      fakeProvider: false,
+      arms: search.arms,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(() => assertCompatibleRunConfig(legacy, { ...legacy, mode: 'default', localOnly: false })).not.toThrow();
+    expect(() => assertCompatibleRunConfig(legacy, { ...legacy, mode: 'search-comparison', localOnly: true })).toThrow(/mode/);
   });
 });
 

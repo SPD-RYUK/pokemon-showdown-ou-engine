@@ -1,0 +1,59 @@
+Ting-Lu @ Leftovers
+Ability: Vessel of Ruin
+Tera Type: Dark
+EVs: 252 HP / 4 Def / 252 SpD
+Careful Nature
+- Stealth Rock
+- Spikes
+- Whirlwind
+- Ruination
+
+Glimmora @ Focus Sash
+Ability: Toxic Debris
+Tera Type: Poison
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+- Stealth Rock
+- Mortal Spin
+- Sludge Wave
+- Power Gem
+
+Meowscarada @ Life Orb
+Ability: Overgrow
+Tera Type: Grass
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Spikes
+- Knock Off
+- Flower Trick
+- U-turn
+
+Cinderace @ Heavy-Duty Boots
+Ability: Blaze
+Tera Type: Fire
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Court Change
+- Pyro Ball
+- Sucker Punch
+- U-turn
+
+Donphan @ Heavy-Duty Boots
+Ability: Sturdy
+Tera Type: Ground
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Rapid Spin
+- Earthquake
+- Ice Spinner
+- Knock Off
+
+Hydreigon @ Heavy-Duty Boots
+Ability: Levitate
+Tera Type: Steel
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Nasty Plot
+- Dark Pulse
+- Draco Meteor
+- Flash Cannon

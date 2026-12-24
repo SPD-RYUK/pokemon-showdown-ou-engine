@@ -1,0 +1,10 @@
+[package]
+name = "pokeshow-rust-trial"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+poke-engine = { version = "=0.0.48", features = ["gen9", "terastallization"] }
+serde_json = "1"
+
+[profile.release]

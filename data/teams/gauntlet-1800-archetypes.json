@@ -1,0 +1,199 @@
+{
+  "version": "gauntlet-1800-v1",
+  "source": "data/teams/smogon-samples-2026-12.json",
+  "heldOutFromTeamSearch": true,
+  "teams": [
+    {
+      "id": "smogon-8a33609c717c2c76",
+      "name": "Lando Moth Offense",
+      "author": "Stareal",
+      "url": "https://pokepast.es/8a33609c717c2c76",
+      "archetype": "hyper-offense",
+      "species": [
+        "Landorus-Therian",
+        "Kingambit",
+        "Ogerpon-Wellspring",
+        "Darkrai",
+        "Iron Valiant",
+        "Iron Moth"
+      ],
+      "exportText": "Landorus-Therian @ Rocky Helmet  \nAbility: Intimidate  \nTera Type: Ghost  \nEVs: 88 HP / 252 Def / 168 Spe  \nTimid Nature  \n- Stealth Rock  \n- Earth Power  \n- U-turn  \n- Taunt  \n\nKingambit @ Lum Berry  \nAbility: Supreme Overlord  \nTera Type: Fighting  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nJolly Nature  \n- Low Kick  \n- Swords Dance  \n- Sucker Punch  \n- Iron Head  \n\nOgerpon-Wellspring (F) @ Wellspring Mask  \nAbility: Water Absorb  \nTera Type: Water  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nAdamant Nature  \n- Ivy Cudgel  \n- Power Whip  \n- Play Rough  \n- Synthesis  \n\nDarkrai @ Leftovers  \nAbility: Bad Dreams  \nTera Type: Poison  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Nasty Plot  \n- Dark Pulse  \n- Focus Blast  \n- Psyshock  \n\nIron Valiant @ Booster Energy  \nAbility: Quark Drive  \nTera Type: Ghost  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Calm Mind  \n- Moonblast  \n- Shadow Ball  \n- Thunderbolt  \n\nIron Moth @ Booster Energy  \nAbility: Quark Drive  \nTera Type: Grass  \nEVs: 136 Def / 120 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Fiery Dance  \n- Sludge Wave  \n- Substitute  \n- Energy Ball"
+    },
+    {
+      "id": "smogon-db72851a1da24048",
+      "name": "Double Sash HO",
+      "author": "Vert",
+      "url": "https://pokepast.es/db72851a1da24048",
+      "archetype": "hyper-offense",
+      "species": [
+        "Iron Treads",
+        "Enamorus",
+        "Raging Bolt",
+        "Darkrai",
+        "Zamazenta",
+        "Deoxys-Speed"
+      ],
+      "exportText": "Iron Treads @ Earth Plate  \nAbility: Quark Drive  \nTera Type: Ghost  \nEVs: 252 Atk / 4 Def / 252 Spe  \nJolly Nature  \n- Earthquake  \n- Ice Spinner  \n- Stealth Rock  \n- Rapid Spin  \n\nEnamorus (F) @ Choice Scarf  \nAbility: Contrary  \nEVs: 4 Def / 252 SpA / 252 Spe  \nModest Nature  \nIVs: 0 Atk  \n- Moonblast  \n- Earth Power  \n- Mystical Fire  \n- Healing Wish  \n\nRaging Bolt @ Booster Energy  \nAbility: Protosynthesis  \nTera Type: Ghost  \nEVs: 72 HP / 4 Def / 252 SpA / 180 Spe  \nModest Nature  \nIVs: 20 Atk  \n- Thunderbolt  \n- Dragon Pulse  \n- Thunderclap  \n- Calm Mind  \n\nDarkrai @ Focus Sash  \nAbility: Bad Dreams  \nTera Type: Fighting  \nEVs: 4 Def / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Dark Pulse  \n- Psyshock  \n- Focus Blast  \n- Nasty Plot  \n\nZamazenta @ Life Orb  \nAbility: Dauntless Shield  \nTera Type: Dark  \nEVs: 252 Atk / 4 Def / 252 Spe  \nAdamant Nature  \n- Close Combat  \n- Crunch  \n- Stone Edge  \n- Ice Fang  \n\nDeoxys-Speed @ Focus Sash  \nAbility: Pressure  \nTera Type: Ghost  \nEVs: 252 Def / 4 SpD / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Taunt  \n- Pain Split  \n- Skill Swap  \n- Spikes"
+    },
+    {
+      "id": "smogon-dff9403aa588b1ab",
+      "name": "Scarf Ace Sun",
+      "author": "CTC",
+      "url": "https://pokepast.es/dff9403aa588b1ab",
+      "archetype": "sun",
+      "species": [
+        "Great Tusk",
+        "Cresselia",
+        "Raging Bolt",
+        "Walking Wake",
+        "Cinderace",
+        "Ninetales"
+      ],
+      "exportText": "Great Tusk @ Assault Vest  \nAbility: Protosynthesis  \nTera Type: Fire  \nEVs: 8 HP / 120 Atk / 140 SpD / 240 Spe  \nAdamant Nature  \n- Headlong Rush  \n- Close Combat  \n- Ice Spinner  \n- Rapid Spin  \n\nCresselia @ Eject Button  \nAbility: Levitate  \nTera Type: Poison  \nEVs: 252 HP / 252 Def / 4 Spe  \nBold Nature  \nIVs: 0 Atk  \n- Calm Mind  \n- Moonblast  \n- Stored Power  \n- Moonlight  \n\nRaging Bolt @ Life Orb  \nAbility: Protosynthesis  \nTera Type: Fairy  \nEVs: 4 Def / 252 SpA / 252 Spe  \nModest Nature  \nIVs: 20 Atk  \n- Thunderbolt  \n- Draco Meteor  \n- Thunderclap  \n- Weather Ball  \n\nWalking Wake @ Choice Specs  \nAbility: Protosynthesis  \nTera Type: Water  \nEVs: 12 HP / 244 SpA / 252 Spe  \nTimid Nature  \n- Hydro Steam  \n- Draco Meteor  \n- Flamethrower  \n- Dragon Pulse  \n\nCinderace @ Choice Scarf  \nAbility: Libero  \nTera Type: Fire  \nEVs: 8 HP / 252 Atk / 16 Def / 232 Spe  \nJolly Nature  \n- Pyro Ball  \n- U-turn  \n- Court Change  \n- High Jump Kick  \n\nNinetales @ Heat Rock  \nAbility: Drought  \nTera Type: Ghost  \nEVs: 248 HP / 40 Def / 220 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Overheat  \n- Encore  \n- Healing Wish  \n- Will-O-Wisp"
+    },
+    {
+      "id": "smogon-173cec48ab4ec4ac",
+      "name": "Ceru Kommo-o Screens",
+      "author": "Mada",
+      "url": "https://pokepast.es/173cec48ab4ec4ac",
+      "archetype": "dual-screens",
+      "species": [
+        "Ogerpon-Wellspring",
+        "Kommo-o",
+        "Ceruledge",
+        "Iron Valiant",
+        "Glimmora",
+        "Zamazenta"
+      ],
+      "exportText": "Ogerpon-Wellspring (F) @ Wellspring Mask  \nAbility: Water Absorb  \nEVs: 84 HP / 172 Atk / 252 Spe  \nAdamant Nature  \n- Taunt  \n- Power Whip  \n- Ivy Cudgel  \n- Knock Off  \n\nKommo-o @ Leftovers  \nAbility: Bulletproof  \nTera Type: Ghost  \nEVs: 116 HP / 216 Atk / 176 Spe  \nJolly Nature  \n- Clangorous Soul  \n- Drain Punch  \n- Throat Chop  \n- Clanging Scales  \n\nCeruledge @ Life Orb  \nAbility: Weak Armor  \nTera Type: Ghost  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nAdamant Nature  \n- Swords Dance  \n- Poltergeist  \n- Bitter Blade  \n- Shadow Sneak  \n\nIron Valiant @ Booster Energy  \nAbility: Quark Drive  \nTera Type: Ghost  \nEVs: 4 HP / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Calm Mind  \n- Moonblast  \n- Shadow Ball  \n- Focus Blast  \n\nGlimmora (F) @ Power Herb  \nAbility: Toxic Debris  \nTera Type: Ghost  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \n- Meteor Beam  \n- Earth Power  \n- Mortal Spin  \n- Stealth Rock  \n\nZamazenta @ Light Clay  \nAbility: Dauntless Shield  \nTera Type: Steel  \nEVs: 252 HP / 32 SpA / 72 SpD / 152 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Reflect  \n- Light Screen  \n- Steel Beam  \n- Roar"
+    },
+    {
+      "id": "smogon-c2b4b783312d7218",
+      "name": "Sticky Webs Hstack",
+      "author": "Pkel SweeTforU",
+      "url": "https://pokepast.es/c2b4b783312d7218",
+      "archetype": "webs-ho",
+      "species": [
+        "Gholdengo",
+        "Iron Crown",
+        "Dragonite",
+        "Samurott-Hisui",
+        "Glimmora",
+        "Ribombee"
+      ],
+      "exportText": "Gholdengo @ Air Balloon  \nAbility: Good as Gold  \nTera Type: Fighting  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Substitute  \n- Nasty Plot  \n- Shadow Ball  \n- Focus Blast  \n\nIron Crown @ Booster Energy  \nAbility: Quark Drive  \nTera Type: Flying  \nEVs: 4 HP / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 20 Atk  \n- Substitute  \n- Calm Mind  \n- Tachyon Cutter  \n- Psychic  \n\nDragonite @ Heavy-Duty Boots  \nAbility: Multiscale  \nTera Type: Ground  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nJolly Nature  \n- Dragon Dance  \n- Earthquake  \n- Extreme Speed  \n- Ice Spinner  \n\nSamurott-Hisui @ Heavy-Duty Boots  \nAbility: Sharpness  \nTera Type: Fire  \nEVs: 4 HP / 252 Atk / 252 Spe  \nJolly Nature  \n- Ceaseless Edge  \n- Knock Off  \n- Sacred Sword  \n- Encore  \n\nGlimmora @ Power Herb  \nAbility: Toxic Debris  \nTera Type: Fairy  \nEVs: 4 HP / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Stealth Rock  \n- Meteor Beam  \n- Earth Power  \n- Dazzling Gleam  \n\nRibombee @ Focus Sash  \nAbility: Shield Dust  \nTera Type: Steel  \nEVs: 4 Def / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Sticky Web  \n- Stun Spore  \n- Moonblast  \n- Skill Swap"
+    },
+    {
+      "id": "smogon-5c4f42f851875eb2",
+      "name": "Specs Kyu + Mandi BO",
+      "author": "Xavgb",
+      "url": "https://pokepast.es/5c4f42f851875eb2",
+      "archetype": "bulky-offense",
+      "species": [
+        "Great Tusk",
+        "Mandibuzz",
+        "Ogerpon-Wellspring",
+        "Kyurem",
+        "Slowking-Galar",
+        "Cinderace"
+      ],
+      "exportText": "Great Tusk @ Choice Scarf  \nAbility: Protosynthesis  \nTera Type: Ground  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nJolly Nature  \n- Headlong Rush  \n- Rapid Spin  \n- Close Combat  \n- Ice Spinner  \n\nMandibuzz @ Heavy-Duty Boots  \nAbility: Overcoat  \nTera Type: Ghost  \nEVs: 248 HP / 244 Def / 16 Spe  \nImpish Nature  \n- Foul Play  \n- U-turn  \n- Roost  \n- Toxic  \n\nOgerpon-Wellspring (F) @ Wellspring Mask  \nAbility: Water Absorb  \nEVs: 244 Atk / 12 Def / 252 Spe  \nAdamant Nature  \n- Ivy Cudgel  \n- Power Whip  \n- Play Rough  \n- Synthesis  \n\nKyurem @ Choice Specs  \nAbility: Pressure  \nTera Type: Ice  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Ice Beam  \n- Freeze-Dry  \n- Blizzard  \n- Earth Power  \n\nSlowking-Galar @ Rocky Helmet  \nAbility: Regenerator  \nTera Type: Fairy  \nEVs: 248 HP / 252 Def / 8 SpD  \nRelaxed Nature  \nIVs: 0 Atk / 0 Spe  \n- Future Sight  \n- Ice Beam  \n- Flamethrower  \n- Chilly Reception  \n\nCinderace @ Heavy-Duty Boots  \nAbility: Libero  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nJolly Nature  \n- Pyro Ball  \n- U-turn  \n- Sucker Punch  \n- Court Change"
+    },
+    {
+      "id": "smogon-e98c2c0b0aad077d",
+      "name": "Ting+Molt BO",
+      "author": "ong + 1yr",
+      "url": "https://pokepast.es/e98c2c0b0aad077d",
+      "archetype": "bulky-offense",
+      "species": [
+        "Ting-Lu",
+        "Kingambit",
+        "Moltres",
+        "Dragonite",
+        "Iron Valiant",
+        "Deoxys-Speed"
+      ],
+      "exportText": "Ting-Lu @ Weakness Policy  \nAbility: Vessel of Ruin  \nTera Type: Ghost  \nEVs: 160 HP / 96 Atk / 72 Def / 164 SpD / 16 Spe  \nAdamant Nature  \n- Stealth Rock  \n- Earthquake  \n- Payback  \n- Stone Edge  \n\nKingambit (F) @ Leftovers  \nAbility: Supreme Overlord  \nTera Type: Bug  \nEVs: 120 HP / 252 Atk / 136 Spe  \nAdamant Nature  \n- Sucker Punch  \n- Iron Head  \n- Low Kick  \n- Swords Dance  \n\nMoltres @ Heavy-Duty Boots  \nAbility: Flame Body  \nTera Type: Grass  \nEVs: 248 HP / 112 Def / 128 SpD / 20 Spe  \nBold Nature  \n- Flamethrower  \n- U-turn  \n- Roar  \n- Roost  \n\nDragonite @ Heavy-Duty Boots  \nAbility: Multiscale  \nTera Type: Normal  \nEVs: 140 HP / 248 Atk / 120 Spe  \nAdamant Nature  \n- Extreme Speed  \n- Earthquake  \n- Dragon Dance  \n- Roost  \n\nIron Valiant @ Booster Energy  \nAbility: Quark Drive  \nTera Type: Steel  \nEVs: 252 Atk / 4 Def / 252 Spe  \nJolly Nature  \n- Swords Dance  \n- Close Combat  \n- Knock Off  \n- Ice Punch  \n\nDeoxys-Speed @ Life Orb  \nAbility: Pressure  \nTera Type: Dark  \nEVs: 240 Atk / 48 SpA / 220 Spe  \nNaughty Nature  \n- Psycho Boost  \n- Superpower  \n- Ice Beam  \n- Knock Off"
+    },
+    {
+      "id": "smogon-606911ff32de9054",
+      "name": "SD Scor Hstack",
+      "author": "bbeeaa",
+      "url": "https://pokepast.es/606911ff32de9054",
+      "archetype": "hazard-stack",
+      "species": [
+        "Ting-Lu",
+        "Gliscor",
+        "Gholdengo",
+        "Dragonite",
+        "Moltres",
+        "Ogerpon"
+      ],
+      "exportText": "Ting-Lu @ Leftovers  \nAbility: Vessel of Ruin  \nTera Type: Water  \nEVs: 252 HP / 60 Def / 196 SpD  \nSassy Nature  \n- Stealth Rock  \n- Ruination  \n- Spikes  \n- Earthquake  \n\nGliscor @ Toxic Orb  \nAbility: Poison Heal  \nTera Type: Normal  \nEVs: 244 HP / 168 SpD / 96 Spe  \nCareful Nature  \n- Swords Dance  \n- Knock Off  \n- Facade  \n- Protect  \n\nGholdengo @ Choice Scarf  \nAbility: Good as Gold  \nTera Type: Fairy  \nEVs: 4 Def / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Trick  \n- Make It Rain  \n- Shadow Ball  \n- Recover  \n\nDragonite @ Heavy-Duty Boots  \nAbility: Multiscale  \nTera Type: Normal  \nEVs: 252 HP / 216 Atk / 20 Def / 20 Spe  \nAdamant Nature  \n- Dragon Tail  \n- Extreme Speed  \n- Roost  \n- Earthquake  \n\nMoltres @ Heavy-Duty Boots  \nAbility: Flame Body  \nTera Type: Fairy  \nEVs: 248 HP / 16 Def / 8 SpA / 208 SpD / 28 Spe  \nCalm Nature  \nIVs: 0 Atk  \n- Will-O-Wisp  \n- Roost  \n- Flamethrower  \n- Roar  \n\nOgerpon (F) @ Heavy-Duty Boots  \nAbility: Defiant  \nEVs: 252 Atk / 4 Def / 252 Spe  \nJolly Nature  \n- Synthesis  \n- Encore  \n- Knock Off  \n- Ivy Cudgel"
+    },
+    {
+      "id": "smogon-7ece44c7dd3fcae9",
+      "name": "Boots Moth + Ting Lu",
+      "author": "Separation",
+      "url": "https://pokepast.es/7ece44c7dd3fcae9",
+      "archetype": "bulky-offense",
+      "species": [
+        "Ting-Lu",
+        "Gholdengo",
+        "Skarmory",
+        "Dragonite",
+        "Clefable",
+        "Iron Moth"
+      ],
+      "exportText": "Ting-Lu @ Rocky Helmet  \nAbility: Vessel of Ruin  \nTera Type: Water  \nEVs: 252 HP / 16 Def / 240 SpD  \nImpish Nature  \n- Stealth Rock  \n- Ruination  \n- Earthquake  \n- Rest  \n\nGholdengo @ Choice Scarf  \nAbility: Good as Gold  \nTera Type: Ghost  \nEVs: 4 HP / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Make It Rain  \n- Shadow Ball  \n- Trick  \n- Recover  \n\nSkarmory @ Rocky Helmet  \nAbility: Sturdy  \nTera Type: Dragon  \nEVs: 248 HP / 252 Def / 8 SpD  \nImpish Nature  \n- Roost  \n- Spikes  \n- Brave Bird  \n- Whirlwind  \n\nDragonite @ Heavy-Duty Boots  \nAbility: Multiscale  \nTera Type: Normal  \nEVs: 248 HP / 172 Atk / 68 Def / 20 Spe  \nAdamant Nature  \n- Extreme Speed  \n- Earthquake  \n- Roost  \n- Dragon Tail  \n\nClefable @ Leftovers  \nAbility: Magic Guard  \nTera Type: Water  \nEVs: 252 HP / 232 Def / 24 SpD  \nBold Nature  \n- Calm Mind  \n- Moonblast  \n- Knock Off  \n- Moonlight  \n\nIron Moth @ Heavy-Duty Boots  \nAbility: Quark Drive  \nEVs: 72 HP / 8 Def / 176 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Fiery Dance  \n- Toxic  \n- Morning Sun  \n- Overheat"
+    },
+    {
+      "id": "smogon-74a5051401be68c3",
+      "name": "Apple Sand",
+      "author": "clean",
+      "url": "https://pokepast.es/74a5051401be68c3",
+      "archetype": "sand",
+      "species": [
+        "Excadrill",
+        "Gholdengo",
+        "Moltres",
+        "Hydrapple",
+        "Zamazenta",
+        "Tyranitar"
+      ],
+      "exportText": "Excadrill (M) @ Leftovers  \nAbility: Sand Rush  \nTera Type: Ground  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nAdamant Nature  \n- Substitute  \n- Earthquake  \n- Rock Slide  \n- Rapid Spin  \n\nGholdengo @ Choice Scarf  \nAbility: Good as Gold  \nTera Type: Ghost  \nEVs: 4 Def / 252 SpA / 252 Spe  \nTimid Nature  \nIVs: 0 Atk  \n- Shadow Ball  \n- Make It Rain  \n- Thunder Wave  \n- Trick  \n\nMoltres @ Heavy-Duty Boots  \nAbility: Flame Body  \nTera Type: Fairy  \nEVs: 248 HP / 44 Def / 216 SpD  \nCalm Nature  \nIVs: 29 Spe  \n- Flamethrower  \n- U-turn  \n- Roar  \n- Roost  \n\nHydrapple @ Heavy-Duty Boots  \nAbility: Regenerator  \nTera Type: Poison  \nEVs: 248 HP / 232 Def / 28 Spe  \nBold Nature  \nIVs: 0 Atk  \n- Nasty Plot  \n- Giga Drain  \n- Fickle Beam  \n- Earth Power  \n\nZamazenta @ Leftovers  \nAbility: Dauntless Shield  \nTera Type: Steel  \nEVs: 40 HP / 40 Atk / 176 Def / 252 Spe  \nJolly Nature  \n- Substitute  \n- Iron Defense  \n- Body Press  \n- Crunch  \n\nTyranitar @ Smooth Rock  \nAbility: Sand Stream  \nTera Type: Bug  \nEVs: 252 HP / 4 Atk / 252 SpD  \nSassy Nature  \n- Stealth Rock  \n- Knock Off  \n- Ice Beam  \n- Thunder Wave"
+    },
+    {
+      "id": "smogon-758db3ebea609318",
+      "name": "Kix Alo Luna Balance",
+      "author": "Separation + Dib",
+      "url": "https://pokepast.es/758db3ebea609318",
+      "archetype": "balance",
+      "species": [
+        "Ursaluna",
+        "Corviknight",
+        "Alomomola",
+        "Weezing-Galar",
+        "Dragapult",
+        "Lokix"
+      ],
+      "exportText": "Ursaluna @ Flame Orb  \nAbility: Guts  \nTera Type: Fairy  \nEVs: 252 Atk / 4 Def / 252 Spe  \nJolly Nature  \n- Facade  \n- Headlong Rush  \n- Fire Punch  \n- Swords Dance  \n\nCorviknight (F) @ Leftovers  \nAbility: Pressure  \nTera Type: Ice  \nEVs: 252 HP / 4 Def / 252 SpD  \nSassy Nature  \nIVs: 0 Spe  \n- Brave Bird  \n- U-turn  \n- Defog  \n- Roost  \n\nAlomomola (F) @ Rocky Helmet  \nAbility: Regenerator  \nTera Type: Ghost  \nEVs: 252 HP / 236 Def / 20 SpD  \nRelaxed Nature  \nIVs: 0 Spe  \n- Wish  \n- Protect  \n- Tickle  \n- Flip Turn  \n\nWeezing-Galar (F) @ Leftovers  \nAbility: Neutralizing Gas  \nTera Type: Grass  \nEVs: 248 HP / 248 Def / 12 Spe  \nBold Nature  \nIVs: 0 Atk  \n- Sludge Bomb  \n- Will-O-Wisp  \n- Defog  \n- Protect  \n\nDragapult (F) @ Choice Specs  \nAbility: Infiltrator  \nTera Type: Ghost  \nEVs: 252 SpA / 4 SpD / 252 Spe  \nTimid Nature  \n- Draco Meteor  \n- Shadow Ball  \n- Flamethrower  \n- U-turn  \n\nLokix @ Choice Band  \nAbility: Tinted Lens  \nTera Type: Bug  \nEVs: 252 Atk / 4 Def / 252 Spe  \nAdamant Nature  \n- First Impression  \n- U-turn  \n- Knock Off  \n- Leech Life"
+    },
+    {
+      "id": "smogon-12ec702794451c07",
+      "name": "Synth Pon + Bell Bliss Semi Stall",
+      "author": "Ewin",
+      "url": "https://pokepast.es/12ec702794451c07",
+      "archetype": "semi-stall",
+      "species": [
+        "Great Tusk",
+        "Heatran",
+        "Skarmory",
+        "Ogerpon-Wellspring",
+        "Blissey",
+        "Pecharunt"
+      ],
+      "exportText": "Great Tusk @ Leftovers  \nAbility: Protosynthesis  \nTera Type: Dark  \nEVs: 252 Atk / 4 SpD / 252 Spe  \nJolly Nature  \n- Headlong Rush  \n- Knock Off  \n- Rapid Spin  \n- Taunt  \n\nHeatran @ Leftovers  \nAbility: Flash Fire  \nTera Type: Normal  \nEVs: 244 HP / 88 Def / 8 SpA / 168 Spe  \nBold Nature  \nIVs: 0 Atk  \n- Magma Storm  \n- Will-O-Wisp  \n- Stealth Rock  \n- Taunt  \n\nSkarmory @ Heavy-Duty Boots  \nAbility: Sturdy  \nTera Type: Ghost  \nEVs: 252 HP / 240 Def / 16 Spe  \nImpish Nature  \n- Brave Bird  \n- Roost  \n- Spikes  \n- Whirlwind  \n\nOgerpon-Wellspring (F) @ Wellspring Mask  \nAbility: Water Absorb  \nEVs: 4 HP / 252 Atk / 252 Spe  \nAdamant Nature  \n- Ivy Cudgel  \n- Power Whip  \n- Play Rough  \n- Synthesis  \n\nBlissey @ Heavy-Duty Boots  \nAbility: Natural Cure  \nTera Type: Water  \nEVs: 4 HP / 252 Def / 252 SpD  \nCareful Nature  \nIVs: 0 Atk  \n- Seismic Toss  \n- Soft-Boiled  \n- Heal Bell  \n- Thunder Wave  \n\nPecharunt @ Heavy-Duty Boots  \nAbility: Poison Puppeteer  \nTera Type: Dark  \nEVs: 252 HP / 216 Def / 40 Spe  \nBold Nature  \nIVs: 0 Atk  \n- Malignant Chain  \n- Recover  \n- Parting Shot  \n- Foul Play"
+    }
+  ]
+}

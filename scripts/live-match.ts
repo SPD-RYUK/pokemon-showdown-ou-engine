@@ -1,147 +1,153 @@
-/**
- * Live adapter validation against a local Showdown server.
- *
- * Server (with noguestsecurity enabled in its config):
- *   node node_modules/pokemon-showdown/pokemon-showdown start --skip-build 8010
- * Usage:
- *   npm run live-match
- *
- * Plays a full gen9ou match between two bots, forces one reconnect mid-battle
- * and makes one bot's policy exceed its decision deadline so the local
- * fallback is exercised.
- *
- * STATUS: the adapter logs in and enters a battle room, but the battle-room
- * choice handshake against this server build is not yet advancing the battle,
- * so a full live match is not validated end to end.
- */
+/** Local acceptance match. See AGENTS.md for the loopback Showdown server setup. */
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
 import Showdown from 'pokemon-showdown';
-import { validateTeamFile, type Team } from '../src/engine/validate.js';
-import type { LegalAction, Observation, Policy } from '../src/engine/types.js';
+import type { ChoiceRequest } from '../src/engine/types.js';
+import { validateTeamFile } from '../src/engine/validate.js';
 import { BattleBot } from '../src/live/battle-bot.js';
 import { ShowdownClient } from '../src/live/client.js';
-import { createPolicy } from '../src/policies/index.js';
+import { createWorkerPolicy } from '../src/live/worker-policy.js';
 
-const { Teams } = Showdown;
-const URL = process.env.SHOWDOWN_URL ?? 'ws://localhost:8010/showdown/websocket';
-const FORMAT = 'gen9ou';
-const A = 'BotA';
-const B = 'BotB';
+const endpoint = new URL(process.env.SHOWDOWN_URL ?? 'ws://127.0.0.1:8010/showdown/websocket');
+assert(['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname), 'live-match requires a loopback server');
+const budget = 1000;
+const blockMs = 1400;
+const root = 'data/runs';
+mkdirSync(root, { recursive: true });
+const dir = mkdtempSync(join(root, 'live-match-' + new Date().toISOString().replaceAll(':', '-') + '-'));
+const transcript = join(dir, 'transcript.jsonl');
+console.log('Evidence:', transcript);
+function record(event: string, fields: Record<string, unknown> = {}) {
+  appendFileSync(transcript, JSON.stringify({ at: new Date().toISOString(), event, ...fields }) + '\n');
+}
 
-const teams: Record<string, Team> = {
-  [A]: validateTeamFile('data/teams/curated/offense.txt').team,
-  [B]: validateTeamFile('data/teams/curated/balance.txt').team,
-};
-
+const tag = Date.now().toString(36);
+const a = 'BotA' + tag;
+const b = 'BotB' + tag;
+const names = [a, b];
+const teams = names.map((_, i) => validateTeamFile('data/teams/curated/' + ['offense', 'balance'][i] + '.txt').team);
+const policies = [
+  await createWorkerPolicy('positional-heuristic', 111),
+  await createWorkerPolicy('greedy-damage', 222, { firstDecisionDelayMs: blockMs }),
+];
 const bots = new Map<string, BattleBot>();
-const finished = new Map<string, string>();
+const terminal = new Map<string, string>();
+const wires = new Map<string, number>();
+let room = '';
+let lost: number | undefined;
+let reconnected = false;
+let recovered = false;
+let continued = false;
 let accepted = false;
-let dropped = false;
-let reconnects = 0;
-
-const done = new Promise<boolean>(resolve => {
-  const timeout = setTimeout(() => resolve(false), Number(process.env.LIVE_TIMEOUT_MS ?? 60_000));
-  (globalThis as { __finishLive?: (ok: boolean) => void }).__finishLive = ok => {
-    clearTimeout(timeout);
-    resolve(ok);
-  };
-});
-
-function checkFinished(): void {
-  if (finished.size >= 2) (globalThis as { __finishLive?: (ok: boolean) => void }).__finishLive?.(true);
-}
-
-/** Deliberately misses the deadline on the first decisions to exercise the fallback. */
-function slowPolicy(inner: Policy): Policy {
-  let calls = 0;
-  return {
-    id: 'slow-wrapper',
-    version: '1',
-    choose(observation: Observation, actions: LegalAction[]) {
-      if (calls++ < 2) {
-        const start = performance.now();
-        while (performance.now() - start < 5) {
-          // busy-wait past the 1ms deadline
-        }
-      }
-      return inner.choose(observation, actions);
-    },
-  };
-}
-
-function makeClient(name: string): ShowdownClient {
-  let firstLogin = true;
+let previewStart: number | undefined;
+let previewFallbackMs: number | undefined;
+let serverProgressMs: number | undefined;
+let finish!: () => void;
+let fail!: (error: Error) => void;
+const completed = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
+const timeout = setTimeout(() => fail(new Error('local match timed out')), Number(process.env.LIVE_TIMEOUT_MS ?? 90000));
+const clients = names.map((name, i) => {
+  let logins = 0;
+  let request: ChoiceRequest | undefined;
+  let previousFallbacks = 0;
   const client = new ShowdownClient({
-    url: URL,
-    name,
-    reconnectDelayMs: 200,
-    onLogin: () => {
-      if (firstLogin) {
-        firstLogin = false;
-        return;
+    url: endpoint.href, name, reconnectDelayMs: 150,
+    onLogin() {
+      record('login', {name, count: ++logins});
+      if (logins > 1) {
+        bots.get(name)?.onReconnect();
+        if (name === a) reconnected = true;
       }
-      reconnects++;
-      for (const [key, bot] of bots) if (key.endsWith(`:${name}`)) bot.onReconnect();
     },
-    onRoomLine: (room, line) => {
-      if (process.env.POKESHOW_DEBUG) console.log(`[${name}] ${room || 'global'}: ${line.slice(0, 180)}`);
-      if (line.startsWith('|updatechallenges|') && name === B && !accepted) {
-        const data = JSON.parse(line.slice('|updatechallenges|'.length)) as { challengesFrom?: Record<string, string> };
-        if (data.challengesFrom && Object.keys(data.challengesFrom).length > 0) {
-          accepted = true;
-          client.send('', `|/utm ${Teams.pack(teams[B]!)}`);
-          client.send('', `|/accept ${A}`);
-        }
-      }
-      // This server build notifies the challenged user with a PM instead of
-      // an updatechallenges line, so accept from there too.
-      if (line.startsWith('|pm|') && line.includes('/challenge') && name === B && !accepted) {
+    onDisconnect() { bots.get(name)?.onDisconnect(); },
+    onRoomLine(id, line) {
+      if (name === b && !accepted && (
+        (line.startsWith('|pm|') && line.split('|')[4]?.startsWith('/challenge ') && line.split('|')[2]?.trim().toLowerCase() === a.toLowerCase()) ||
+        (line.startsWith('|updatechallenges|') && JSON.parse(line.slice(18)).challengesFrom?.[a.toLowerCase()])
+      )) {
         accepted = true;
-        client.send('', `|/utm ${Teams.pack(teams[B]!)}`);
-        client.send('', `|/accept ${A}`);
+        client.send('', '|/utm ' + Showdown.Teams.pack(teams[i]!));
+        client.send('', '|/accept ' + a);
       }
-      if (room.startsWith('battle-')) handleBattleLine(client, name, room, line);
+      if (!id.startsWith('battle-')) return;
+      if (room && id !== room) { fail(new Error('unexpected second room')); return; }
+      room = id;
+      const entered = performance.now();
+      record('room', { name, room, line });
+      if (line.startsWith('|request|')) {
+        request = JSON.parse(line.slice(9)) as ChoiceRequest | null ?? undefined;
+        if (name === b && request?.teamPreview) previewStart ??= entered;
+        if (name === b && request?.active && previewFallbackMs !== undefined && serverProgressMs === undefined) {
+          // Showdown cannot issue the first move request until it accepts both preview choices.
+          serverProgressMs = entered - previewStart!;
+          record('server-advanced-after-fallback', { elapsedMs: serverProgressMs });
+        }
+        if (name === a && recovered && request?.rqid !== undefined && request.rqid > lost!) continued = true;
+      }
+      let bot = bots.get(name);
+      if (!bot) {
+        bot = new BattleBot(room, command => {
+          const suffix = command.match(/\|(\d+)$/);
+          const rqid = suffix ? Number(suffix[1]) : undefined;
+          if (rqid === undefined || rqid !== request?.rqid) {
+            fail(new Error('choice frame does not match the current numbered server request'));
+            return;
+          }
+          if (name === a && !request?.wait && request?.active && lost === undefined && rqid !== undefined) {
+            // Lose a locally selected move before it reaches the socket. The server
+            // must reissue the same outstanding request when this seat rejoins.
+            lost = rqid;
+            record('drop-before-write', { name, room, rqid, command });
+            client.dropConnection();
+            return;
+          }
+          client.send(room, command);
+          const key = name + '#' + rqid;
+          wires.set(key, (wires.get(key) ?? 0) + 1);
+          const fallbacks = bots.get(name)!.stats.fallbacks;
+          const fallback = fallbacks > previousFallbacks;
+          previousFallbacks = fallbacks;
+          if (name === b && fallback && request?.teamPreview && bots.get(name)!.stats.missedDeadline > 0) {
+            previewFallbackMs = performance.now() - previewStart!;
+          }
+          if (name === a && reconnected && rqid === lost) recovered = true;
+          record('wire', { name, rqid, command, fallback });
+        }, teams[i]!, policies[i]!, { deadlineMs: budget, transmissionReserveMs: 400 });
+        bots.set(name, bot);
+      }
+      bot.onLine(line);
+      if (line.startsWith('|win|') || line === '|tie' || line === '|tie|') {
+        terminal.set(name, line);
+        if (terminal.size === 2) finish();
+      }
     },
   });
   return client;
+});
+
+try {
+  record('config', { deadlineMs: budget, firstWorkerBlockMs: blockMs, endpoint: endpoint.href });
+  const play = async () => {
+    await Promise.all(clients.map(client => client.connect()));
+    clients[0]!.send('', '|/utm ' + Showdown.Teams.pack(teams[0]!));
+    clients[0]!.send('', '|/challenge ' + b + ', gen9ou');
+    await completed;
+  };
+  await Promise.race([play(), completed]);
+  assert.equal(terminal.get(a), terminal.get(b), 'seats disagree on the result');
+  assert(lost !== undefined && reconnected && recovered && continued, 'outstanding choice recovery and subsequent play required');
+  assert.equal(wires.get(a + '#' + lost), 1, 'recovered request must be written once');
+  assert(previewFallbackMs !== undefined && previewFallbackMs < budget, 'preview fallback must be sent within budget');
+  assert(serverProgressMs !== undefined && serverProgressMs < budget, 'server acceptance must be witnessed before deadline');
+  const result = { room, terminal: terminal.get(a), recoveredRqid: lost, previewFallbackMs, serverProgressMs, budget };
+  record('passed', result);
+  console.log(result);
+} catch (error) {
+  record('failed', { error: String(error) });
+  throw error;
+} finally {
+  clearTimeout(timeout);
+  for (const client of clients) client.close();
+  await Promise.all(policies.map(policy => policy.close()));
 }
-
-function handleBattleLine(client: ShowdownClient, name: string, room: string, line: string): void {
-  if (line.startsWith('|win|') || line.startsWith('|tie|') || line === '|tie') {
-    finished.set(`${room}:${name}`, line);
-    checkFinished();
-  }
-
-  const key = `${room}:${name}`;
-  let bot = bots.get(key);
-  if (!bot) {
-    bot = new BattleBot(room, text => client.send(room, text), teams[name]!, name === A ? createPolicy('positional-heuristic', 111) : slowPolicy(createPolicy('greedy-damage', 222)), {
-      deadlineMs: name === B ? 1 : 5000,
-    });
-    bots.set(key, bot);
-  }
-  bot.onLine(line);
-
-  // Force one dropped connection between turns, after the bot has settled in.
-  if (name === A && !dropped && bot.stats.decisions >= 2 && line.startsWith('|turn|')) {
-    dropped = true;
-    console.log(`[harness] dropping ${A}'s connection after ${bot.stats.decisions} decisions`);
-    client.dropConnection();
-  }
-}
-
-const clientA = makeClient(A);
-const clientB = makeClient(B);
-
-await Promise.all([clientA.connect(), clientB.connect()]);
-console.log(`[harness] both bots logged in to ${URL}`);
-clientA.send('', `|/utm ${Teams.pack(teams[A]!)}`);
-clientA.send('', `|/challenge ${B}, ${FORMAT}`);
-
-const ok = await done;
-for (const [key, bot] of bots) {
-  console.log(`[bot] ${key} decisions=${bot.stats.decisions} fallbacks=${bot.stats.fallbacks} missedDeadline=${bot.stats.missedDeadline} rejected=${bot.stats.rejected} waits=${bot.stats.waits} stale=${bot.stats.stale}`);
-}
-console.log(`[harness] reconnects=${reconnects} finished=${[...finished.values()].join(' / ')}`);
-clientA.close();
-clientB.close();
-process.exitCode = ok ? 0 : 1;

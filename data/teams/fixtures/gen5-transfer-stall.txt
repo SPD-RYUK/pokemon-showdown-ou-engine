@@ -1,0 +1,59 @@
+Blissey @ Heavy-Duty Boots
+Ability: Natural Cure
+Tera Type: Dark
+EVs: 4 HP / 252 Def / 252 SpD
+Calm Nature
+- Soft-Boiled
+- Seismic Toss
+- Calm Mind
+- Stealth Rock
+
+Dondozo @ Heavy-Duty Boots
+Ability: Unaware
+Tera Type: Dragon
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Curse
+- Waterfall
+- Rest
+- Sleep Talk
+
+Gliscor @ Toxic Orb
+Ability: Poison Heal
+Tera Type: Water
+EVs: 244 HP / 252 Def / 12 Spe
+Impish Nature
+- Spikes
+- Toxic
+- Earthquake
+- Protect
+
+Clodsire @ Heavy-Duty Boots
+Ability: Unaware
+Tera Type: Steel
+EVs: 248 HP / 8 Def / 252 SpD
+Careful Nature
+- Recover
+- Earthquake
+- Toxic
+- Amnesia
+
+Alomomola @ Heavy-Duty Boots
+Ability: Regenerator
+Tera Type: Fairy
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+- Wish
+- Protect
+- Flip Turn
+- Scald
+
+Corviknight @ Rocky Helmet
+Ability: Pressure
+Tera Type: Dragon
+EVs: 248 HP / 252 Def / 8 SpD
+Impish Nature
+- Iron Defense
+- Body Press
+- Roost
+- Defog

@@ -84,11 +84,24 @@ export interface ObservedPokemon {
   /** Moves revealed in public events (opponent side). */
   revealedMoves: string[];
   revealedItem?: string;
+  /** Public removal since the last observed acquisition. */
+  itemRemoved?: boolean;
   revealedAbility?: string;
+  /** Active battle volatiles observed publicly (e.g. substitute, taunt, encore, saltcure). */
+  volatiles?: string[];
+  /** Active Protosynthesis / Quark Drive boosted stat (e.g. 'spe', 'atk', 'spa'). */
+  protoStat?: string;
+  /** Confirmed Choice-item move lock ID for the current switch-in. */
+  choiceLock?: string;
+  /** Confirmed Encore-locked move ID for the current switch-in. */
+  encoredMove?: string;
   /** Only populated for the observing player's own team. */
   teraType?: string;
   terastallized: boolean;
   /** Exact current HP from the private request (own side only). */
+  requestSlot?: number;
+  /** Optional own active request data for offline feature extraction only. */
+  movePP?: Array<Pick<RequestMove, 'id' | 'pp' | 'maxpp'>>;
   hp?: number;
   /** Exact maximum HP from the private request (own side only). */
   maxHp?: number;
@@ -102,6 +115,11 @@ export interface FieldObservation {
   weather: string;
   terrain: string;
   sides: Record<PlayerId, string[]>;
+  trickRoom?: boolean;
+  trickRoomTurns?: number;
+  weatherTurns?: number;
+  terrainTurns?: number;
+  sideDurations?: Record<PlayerId, Record<string, number>>;
 }
 
 export interface Observation {
@@ -144,6 +162,8 @@ export interface BattlePlayerConfig {
 }
 
 export interface BattleConfig {
+  /** Opt in to request PP for offline observation collection. */
+  includeMovePP?: boolean;
   id: string;
   format: string;
   seed: [number, number, number, number];

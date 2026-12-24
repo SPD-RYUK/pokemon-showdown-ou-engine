@@ -1,0 +1,23 @@
+{
+  "id": "champion-samu-cress-v3",
+  "sourceId": "smogon-d7e975c47e07fd96",
+  "name": "Samu Cress BO",
+  "sourceUrl": "https://pokepast.es/d7e975c47e07fd96",
+  "archetype": "bulky-offense",
+  "format": "gen9ou",
+  "validator": "pokemon-showdown@0.11.11",
+  "file": "data/teams/champion-samu-cress-v3.txt",
+  "sha256": "a4bd1d241aefb7e99098008ce240db840b9c55a46e6650301e37465447af0e99",
+  "species": [
+    "Great Tusk",
+    "Gholdengo",
+    "Dragonite",
+    "Cresselia",
+    "Samurott-Hisui",
+    "Zamazenta"
+  ],
+  "selectionEvidence": {
+    "stage1VsSimulatorSearch": "35W-5L-0D (87.5%) across 20 official Smogon SV OU Sample Teams (#1/8)",
+    "stage2MirrorPlayoff112": "76W-36L-0D (67.86%) across 56 competitive teams (smogon20 57.5%, rl27 74.1%, confirm9 72.2%; +11.6% over #2T)"
+  }
+}

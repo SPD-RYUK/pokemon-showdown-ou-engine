@@ -98,6 +98,10 @@ export async function runBattle(config: BattleConfig): Promise<BattleResult> {
         throw new Error(`Battle ${config.id} ${id}: no legal actions left for request ${request.rqid ?? -1}`);
       }
       const observation = view.observe({ battleId: config.id, format: config.format, request, requestType: type });
+      const moves = request.active?.[0]?.moves;
+      if (config.includeMovePP && type === 'move' && moves && observation.self.active[0]) {
+        observation.self.active[0].movePP = moves.map(({ id, pp, maxpp }) => ({ id, pp, maxpp }));
+      }
       const chosen = await policy.choose(observation, legal);
       const action = legal.find(candidate => candidate.id === chosen.id);
       if (!action) {

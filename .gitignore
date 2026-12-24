@@ -29,3 +29,11 @@ coverage/
 
 # OS noise
 .DS_Store
+
+# downloaded model weights
+data/models/
+
+# Offline notebook generator imports
+__pycache__/
+# Added by code-review-graph
+.code-review-graph/

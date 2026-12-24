@@ -1,0 +1,153 @@
+{
+  "version": "confirmation-opponents-v1",
+  "format": "gen9ou",
+  "validator": "pokemon-showdown@0.11.11",
+  "note": "Independent competitive confirmation pool (9 archetypes, strictly disjoint <=3/6 species from rl-opponents-v1, dev screen, champion-balance-v2, and untouched gen5-transfer-* final live-readiness pool).",
+  "count": 9,
+  "disjointnessAudit": {
+    "vsTrainingRl27": {
+      "maxOverlap": 3,
+      "worstPair": "confirm-hazards-skarm-sinistcha vs rl:rl-balance-02-alomo-kyurem"
+    },
+    "vsUntouchedTransfer6": {
+      "maxOverlap": 2,
+      "worstPair": "confirm-stall-skeledirge-quagsire vs fixture:gen5-transfer-stall.txt"
+    },
+    "vsDevAndCurated": {
+      "maxOverlap": 2,
+      "worstPair": "confirm-balance-hydrapple-zapdos vs curated:balance.txt"
+    },
+    "vsChampionTeam": {
+      "maxOverlap": 0,
+      "worstPair": ""
+    }
+  },
+  "teams": [
+    {
+      "name": "confirm-balance-hydrapple-zapdos",
+      "archetype": "balance",
+      "source": "Independent Competitive Gen 9 OU Hydrapple + Zapdos + Garganacl + Cinderace Balance",
+      "species": [
+        "Hydrapple",
+        "Zapdos",
+        "Garganacl",
+        "Cinderace",
+        "Clefable",
+        "Darkrai"
+      ],
+      "exportText": "Hydrapple @ Heavy-Duty Boots\nAbility: Regenerator\nTera Type: Steel\nEVs: 248 HP / 244 Def / 16 SpA\nBold Nature\nIVs: 0 Atk\n- Fickle Beam\n- Giga Drain\n- Earth Power\n- Nasty Plot\n\nZapdos @ Heavy-Duty Boots\nAbility: Static\nTera Type: Steel\nEVs: 248 HP / 244 Def / 16 Spe\nBold Nature\nIVs: 0 Atk\n- Hurricane\n- Volt Switch\n- Roost\n- Heat Wave\n\nGarganacl @ Leftovers\nAbility: Purifying Salt\nTera Type: Fairy\nEVs: 252 HP / 52 Def / 204 SpD\nCareful Nature\n- Salt Cure\n- Stealth Rock\n- Protect\n- Recover\n\nCinderace @ Heavy-Duty Boots\nAbility: Libero\nTera Type: Fire\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Pyro Ball\n- U-turn\n- Court Change\n- Will-O-Wisp\n\nClefable @ Leftovers\nAbility: Magic Guard\nTera Type: Water\nEVs: 252 HP / 196 Def / 60 SpD\nBold Nature\nIVs: 0 Atk\n- Moonblast\n- Knock Off\n- Moonlight\n- Thunder Wave\n\nDarkrai @ Choice Scarf\nAbility: Bad Dreams\nTera Type: Poison\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Dark Pulse\n- Ice Beam\n- Sludge Bomb\n- Trick"
+    },
+    {
+      "name": "confirm-bo-rillaboom-latios",
+      "archetype": "bulky-offense",
+      "source": "Independent Competitive Gen 9 OU Grassy Terrain Rillaboom + Latios + Heatran + Iron Valiant BO",
+      "species": [
+        "Rillaboom",
+        "Heatran",
+        "Latios",
+        "Iron Valiant",
+        "Corviknight",
+        "Weavile"
+      ],
+      "exportText": "Rillaboom @ Choice Band\nAbility: Grassy Surge\nTera Type: Grass\nEVs: 252 Atk / 4 Def / 252 Spe\nAdamant Nature\n- Grassy Glide\n- Wood Hammer\n- U-turn\n- Knock Off\n\nHeatran @ Air Balloon\nAbility: Flash Fire\nTera Type: Grass\nEVs: 252 HP / 200 SpD / 56 Spe\nCalm Nature\nIVs: 0 Atk\n- Magma Storm\n- Earth Power\n- Stealth Rock\n- Taunt\n\nLatios @ Soul Dew\nAbility: Levitate\nTera Type: Steel\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Luster Purge\n- Draco Meteor\n- Aura Sphere\n- Recover\n\nIron Valiant @ Booster Energy\nAbility: Quark Drive\nTera Type: Ghost\nEVs: 4 Atk / 252 SpA / 252 Spe\nNaive Nature\n- Moonblast\n- Close Combat\n- Knock Off\n- Encore\n\nCorviknight @ Rocky Helmet\nAbility: Pressure\nTera Type: Dragon\nEVs: 248 HP / 252 Def / 8 SpD\nImpish Nature\n- Brave Bird\n- Body Press\n- U-turn\n- Roost\n\nWeavile @ Heavy-Duty Boots\nAbility: Pressure\nTera Type: Ice\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Triple Axel\n- Knock Off\n- Ice Shard\n- Swords Dance"
+    },
+    {
+      "name": "confirm-ho-araquanid-webs",
+      "archetype": "hyper-offense",
+      "source": "Independent Competitive Gen 9 OU Araquanid Sticky Web + Enamorus + Ogerpon-Cornerstone + Scizor HO",
+      "species": [
+        "Araquanid",
+        "Ogerpon-Cornerstone",
+        "Enamorus",
+        "Scizor",
+        "Iron Moth",
+        "Meowscarada"
+      ],
+      "exportText": "Araquanid @ Custap Berry\nAbility: Water Bubble\nTera Type: Ghost\nEVs: 252 HP / 252 Atk / 4 SpD\nAdamant Nature\n- Sticky Web\n- Liquidation\n- Endeavor\n- Mirror Coat\n\nOgerpon-Cornerstone @ Cornerstone Mask\nAbility: Sturdy\nTera Type: Rock\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Swords Dance\n- Ivy Cudgel\n- Power Whip\n- Superpower\n\nEnamorus @ Heavy-Duty Boots\nAbility: Contrary\nTera Type: Stellar\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Moonblast\n- Earth Power\n- Mystical Fire\n- Calm Mind\n\nScizor @ Life Orb\nAbility: Technician\nTera Type: Steel\nEVs: 40 HP / 252 Atk / 216 Spe\nAdamant Nature\n- Swords Dance\n- Bullet Punch\n- Close Combat\n- Knock Off\n\nIron Moth @ Booster Energy\nAbility: Quark Drive\nTera Type: Grass\nEVs: 124 Def / 132 SpA / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Fiery Dance\n- Sludge Wave\n- Energy Ball\n- Dazzling Gleam\n\nMeowscarada @ Choice Band\nAbility: Protean\nTera Type: Grass\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Flower Trick\n- Knock Off\n- U-turn\n- Triple Axel"
+    },
+    {
+      "name": "confirm-stall-skeledirge-quagsire",
+      "archetype": "stall",
+      "source": "Independent Competitive Gen 9 OU Skeledirge + Quagsire + Blissey + Mandibuzz + Weezing-Galar Stall",
+      "species": [
+        "Skeledirge",
+        "Quagsire",
+        "Blissey",
+        "Mandibuzz",
+        "Weezing-Galar",
+        "Alomomola"
+      ],
+      "exportText": "Skeledirge @ Heavy-Duty Boots\nAbility: Unaware\nTera Type: Fairy\nEVs: 248 HP / 252 Def / 8 SpD\nBold Nature\nIVs: 0 Atk\n- Torch Song\n- Hex\n- Will-O-Wisp\n- Slack Off\n\nQuagsire @ Heavy-Duty Boots\nAbility: Unaware\nTera Type: Water\nEVs: 252 HP / 252 Def / 4 SpD\nImpish Nature\n- Earthquake\n- Toxic\n- Spikes\n- Recover\n\nBlissey @ Heavy-Duty Boots\nAbility: Natural Cure\nTera Type: Dark\nEVs: 4 HP / 252 Def / 252 SpD\nCalm Nature\nIVs: 0 Atk\n- Seismic Toss\n- Soft-Boiled\n- Stealth Rock\n- Shadow Ball\n\nMandibuzz @ Heavy-Duty Boots\nAbility: Overcoat\nTera Type: Steel\nEVs: 248 HP / 244 Def / 16 Spe\nImpish Nature\n- Foul Play\n- Knock Off\n- Defog\n- Roost\n\nWeezing-Galar @ Heavy-Duty Boots\nAbility: Neutralizing Gas\nTera Type: Water\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\nIVs: 0 Atk\n- Strange Steam\n- Toxic Spikes\n- Will-O-Wisp\n- Pain Split\n\nAlomomola @ Heavy-Duty Boots\nAbility: Regenerator\nTera Type: Fairy\nEVs: 252 HP / 252 Def / 4 SpD\nRelaxed Nature\nIVs: 0 Spe\n- Flip Turn\n- Wish\n- Protect\n- Scald"
+    },
+    {
+      "name": "confirm-hazards-skarm-sinistcha",
+      "archetype": "hazard-stack",
+      "source": "Independent Competitive Gen 9 OU Skarmory + Clodsire + Sinistcha + Kyurem + Cinderace Hazard Stack",
+      "species": [
+        "Skarmory",
+        "Clodsire",
+        "Sinistcha",
+        "Kyurem",
+        "Pecharunt",
+        "Weavile"
+      ],
+      "exportText": "Skarmory @ Rocky Helmet\nAbility: Sturdy\nTera Type: Dragon\nEVs: 252 HP / 160 Def / 96 Spe\nImpish Nature\n- Spikes\n- Body Press\n- Iron Defense\n- Roost\n\nClodsire @ Heavy-Duty Boots\nAbility: Water Absorb\nTera Type: Steel\nEVs: 248 HP / 8 Def / 252 SpD\nCareful Nature\n- Stealth Rock\n- Earthquake\n- Toxic\n- Recover\n\nSinistcha @ Heavy-Duty Boots\nAbility: Hospitality\nTera Type: Poison\nEVs: 252 HP / 160 Def / 96 Spe\nBold Nature\nIVs: 0 Atk\n- Matcha Gotcha\n- Hex\n- Calm Mind\n- Strength Sap\n\nKyurem @ Choice Specs\nAbility: Pressure\nTera Type: Ice\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Ice Beam\n- Freeze-Dry\n- Draco Meteor\n- Earth Power\n\nPecharunt @ Heavy-Duty Boots\nAbility: Poison Puppeteer\nTera Type: Dark\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\nIVs: 0 Atk\n- Malignant Chain\n- Shadow Ball\n- Parting Shot\n- Recover\n\nWeavile @ Heavy-Duty Boots\nAbility: Pressure\nTera Type: Dark\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Knock Off\n- Triple Axel\n- Ice Shard\n- Low Kick"
+    },
+    {
+      "name": "confirm-rain-politoed-keldeo",
+      "archetype": "rain",
+      "source": "Independent Competitive Gen 9 OU Politoed + Barraskewda + Keldeo + Archaludon-free Zapdos + Ferrothorn-free Iron Treads Rain",
+      "species": [
+        "Politoed",
+        "Barraskewda",
+        "Keldeo-Resolute",
+        "Thundurus-Therian",
+        "Iron Treads",
+        "Scizor"
+      ],
+      "exportText": "Politoed @ Damp Rock\nAbility: Drizzle\nTera Type: Steel\nEVs: 248 HP / 252 Def / 8 SpD\nBold Nature\nIVs: 0 Atk\n- Weather Ball\n- Encore\n- Ice Beam\n- Rest\n\nBarraskewda @ Choice Band\nAbility: Swift Swim\nTera Type: Water\nEVs: 252 Atk / 4 Def / 252 Spe\nAdamant Nature\n- Liquidation\n- Flip Turn\n- Close Combat\n- Aqua Jet\n\nKeldeo @ Choice Specs\nAbility: Justified\nTera Type: Water\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Surf\n- Secret Sword\n- Vacuum Wave\n- Flip Turn\n\nThundurus-Therian @ Heavy-Duty Boots\nAbility: Volt Absorb\nTera Type: Flying\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Thunder\n- Weather Ball\n- Volt Switch\n- Nasty Plot\n\nIron Treads @ Assault Vest\nAbility: Quark Drive\nTera Type: Water\nEVs: 252 HP / 100 SpD / 156 Spe\nJolly Nature\n- Earthquake\n- Rapid Spin\n- Knock Off\n- Volt Switch\n\nScizor @ Choice Band\nAbility: Technician\nTera Type: Steel\nEVs: 248 HP / 252 Atk / 8 SpD\nAdamant Nature\n- Bullet Punch\n- U-turn\n- Close Combat\n- Knock Off"
+    },
+    {
+      "name": "confirm-sun-torkoal-venusaur",
+      "archetype": "sun",
+      "source": "Independent Competitive Gen 9 OU Torkoal + Venusaur + Sandy Shocks + Cinderace + Lilligant-Hisui + Moltres Sun",
+      "species": [
+        "Torkoal",
+        "Venusaur",
+        "Sandy Shocks",
+        "Cinderace",
+        "Lilligant-Hisui",
+        "Moltres"
+      ],
+      "exportText": "Torkoal @ Heat Rock\nAbility: Drought\nTera Type: Flying\nEVs: 248 HP / 248 Def / 12 SpD\nBold Nature\n- Lava Plume\n- Stealth Rock\n- Rapid Spin\n- Will-O-Wisp\n\nVenusaur @ Life Orb\nAbility: Chlorophyll\nTera Type: Fire\nEVs: 252 SpA / 4 SpD / 252 Spe\nModest Nature\nIVs: 0 Atk\n- Growth\n- Giga Drain\n- Weather Ball\n- Earth Power\n\nSandy Shocks @ Heavy-Duty Boots\nAbility: Protosynthesis\nTera Type: Ice\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Earth Power\n- Thunderbolt\n- Power Gem\n- Volt Switch\n\nCinderace @ Heavy-Duty Boots\nAbility: Libero\nTera Type: Fire\nEVs: 252 Atk / 4 Def / 252 Spe\nJolly Nature\n- Pyro Ball\n- U-turn\n- High Jump Kick\n- Sucker Punch\n\nLilligant-Hisui @ Life Orb\nAbility: Chlorophyll\nTera Type: Fire\nEVs: 252 Atk / 4 Def / 252 Spe\nAdamant Nature\n- Victory Dance\n- Solar Blade\n- Close Combat\n- Triple Axel\n\nMoltres @ Heavy-Duty Boots\nAbility: Flame Body\nTera Type: Fairy\nEVs: 248 HP / 248 Def / 12 Spe\nBold Nature\nIVs: 0 Atk\n- Flamethrower\n- Scorching Sands\n- Roost\n- U-turn"
+    },
+    {
+      "name": "confirm-sand-hippo-exca-latias",
+      "archetype": "sand",
+      "source": "Independent Competitive Gen 9 OU Hippowdon + Excadrill + Clefable + Latias + Rotom-Wash + Heatran Sand",
+      "species": [
+        "Hippowdon",
+        "Excadrill",
+        "Rotom-Wash",
+        "Latios",
+        "Heatran",
+        "Clefable"
+      ],
+      "exportText": "Hippowdon @ Smooth Rock\nAbility: Sand Stream\nTera Type: Water\nEVs: 252 HP / 252 Def / 4 SpD\nImpish Nature\n- Earthquake\n- Stealth Rock\n- Slack Off\n- Whirlwind\n\nExcadrill @ Air Balloon\nAbility: Sand Rush\nTera Type: Ghost\nEVs: 252 Atk / 4 Def / 252 Spe\nAdamant Nature\n- Earthquake\n- Iron Head\n- Rapid Spin\n- Swords Dance\n\nRotom-Wash @ Leftovers\nAbility: Levitate\nTera Type: Steel\nEVs: 252 HP / 212 Def / 44 Spe\nBold Nature\nIVs: 0 Atk\n- Hydro Pump\n- Volt Switch\n- Will-O-Wisp\n- Pain Split\n\nLatios @ Choice Specs\nAbility: Levitate\nTera Type: Dragon\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Draco Meteor\n- Luster Purge\n- Aura Sphere\n- Flip Turn\n\nHeatran @ Leftovers\nAbility: Flash Fire\nTera Type: Grass\nEVs: 252 HP / 232 SpD / 24 Spe\nCalm Nature\nIVs: 0 Atk\n- Magma Storm\n- Earth Power\n- Taunt\n- Protect\n\nClefable @ Leftovers\nAbility: Magic Guard\nTera Type: Water\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\nIVs: 0 Atk\n- Moonblast\n- Knock Off\n- Moonlight\n- Calm Mind"
+    },
+    {
+      "name": "confirm-screens-atales-polteageist",
+      "archetype": "dual-screens",
+      "source": "Independent Competitive Gen 9 OU Alolan Ninetales Aurora Veil + Latias + Moltres-Galar + Polteageist + Iron Crown + Scizor Screens",
+      "species": [
+        "Ninetales-Alola",
+        "Latias",
+        "Moltres-Galar",
+        "Polteageist",
+        "Iron Crown",
+        "Scizor"
+      ],
+      "exportText": "Ninetales-Alola @ Light Clay\nAbility: Snow Warning\nTera Type: Water\nEVs: 248 HP / 8 SpA / 252 Spe\nTimid Nature\nIVs: 0 Atk\n- Aurora Veil\n- Freeze-Dry\n- Encore\n- Moonblast\n\nLatias @ Weakness Policy\nAbility: Levitate\nTera Type: Fairy\nEVs: 252 HP / 128 Def / 128 Spe\nTimid Nature\nIVs: 0 Atk\n- Calm Mind\n- Agility\n- Stored Power\n- Draining Kiss\n\nMoltres-Galar @ Sitrus Berry\nAbility: Berserk\nTera Type: Fairy\nEVs: 4 Def / 252 SpA / 252 Spe\nModest Nature\nIVs: 0 Atk\n- Nasty Plot\n- Agility\n- Fiery Wrath\n- Hurricane\n\nPolteageist @ Focus Sash\nAbility: Weak Armor\nTera Type: Fighting\nEVs: 4 Def / 252 SpA / 252 Spe\nModest Nature\nIVs: 0 Atk\n- Shell Smash\n- Shadow Ball\n- Stored Power\n- Giga Drain\n\nIron Crown @ Booster Energy\nAbility: Quark Drive\nTera Type: Water\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\nIVs: 20 Atk\n- Calm Mind\n- Tachyon Cutter\n- Psychic Noise\n- Focus Blast\n\nScizor @ Heavy-Duty Boots\nAbility: Technician\nTera Type: Steel\nEVs: 40 HP / 252 Atk / 216 Spe\nAdamant Nature\n- Swords Dance\n- Bullet Punch\n- Close Combat\n- Knock Off"
+    }
+  ]
+}
